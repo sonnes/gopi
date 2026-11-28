@@ -91,8 +91,27 @@ type apiMessage struct {
 	id      string
 	model   string
 	content []ai.Content
-	usage   ai.Usage
 	stop    ai.StopReason
+	// start is the usage of message_start, or of the first assistant
+	// line. final is the usage of message_delta, with the final count of
+	// the output. [apiMessage.usage] joins them at the end of the message.
+	start *wireUsage
+	final *wireUsage
+}
+
+// usage returns the usage of m at its end: the counts of final, and the
+// writes of the long cache of start. The usage of a message_delta has no
+// cache_creation, so the CLI reports the writes of the long cache only at
+// the start of the message.
+func (m *apiMessage) usage() ai.Usage {
+	if m.final == nil {
+		return usage(m.start)
+	}
+	u := usage(m.final)
+	if m.final.CacheCreation == nil {
+		u.CacheWriteLong = usage(m.start).CacheWriteLong
+	}
+	return u
 }
 
 // block is one content block that the CLI streams and gopi keeps.
@@ -457,7 +476,7 @@ func (r *runner) stream(ctx context.Context, ev *streamEvent) error {
 		if ev.Message != nil {
 			r.cur.id = ev.Message.ID
 			r.cur.model = ev.Message.Model
-			r.cur.usage = usage(ev.Message.Usage)
+			r.cur.start = ev.Message.Usage
 		}
 		r.blocks = map[int]*block{}
 		r.kept = 0
@@ -478,7 +497,7 @@ func (r *runner) stream(ctx context.Context, ev *streamEvent) error {
 		}
 		r.cur.stop = stopReason(ev.Delta.StopReason)
 		if ev.Usage != nil {
-			r.cur.usage = usage(ev.Usage)
+			r.cur.final = ev.Usage
 		}
 
 	case "message_stop":
@@ -604,8 +623,8 @@ func (r *runner) assistant(ctx context.Context, m *wireMessage) error {
 	if m.Model != "" {
 		r.cur.model = m.Model
 	}
-	if r.cur.usage == (ai.Usage{}) {
-		r.cur.usage = usage(m.Usage)
+	if r.cur.start == nil {
+		r.cur.start = m.Usage
 	}
 	for _, b := range m.blocks() {
 		c := content(b)
@@ -663,7 +682,7 @@ func (r *runner) finish(ctx context.Context) error {
 		Role:       ai.RoleAssistant,
 		Content:    m.content,
 		Model:      m.model,
-		Usage:      m.usage,
+		Usage:      m.usage(),
 		StopReason: m.stop,
 	}
 	calls := msg.ToolCalls()
@@ -833,12 +852,16 @@ func usage(u *wireUsage) ai.Usage {
 	if u == nil {
 		return ai.Usage{}
 	}
-	return ai.Usage{
+	out := ai.Usage{
 		Input:      u.InputTokens,
 		Output:     u.OutputTokens,
 		CacheRead:  u.CacheReadInputTokens,
 		CacheWrite: u.CacheCreationInputTokens,
 	}
+	if u.CacheCreation != nil {
+		out.CacheWriteLong = u.CacheCreation.Ephemeral1hInputTokens
+	}
+	return out
 }
 
 // stopReason converts a stop reason of the Messages API. An unknown or

@@ -106,3 +106,17 @@ func TestUsageByModelAfterTheSumsOfTheCLIStartAgain(t *testing.T) {
 		map[string]ai.Usage{"claude-sonnet-5-5": {Input: 40, Output: 5, CacheRead: 100}},
 		map[string]float64{"claude-sonnet-5-5": 0.004})
 }
+
+func TestUsageCountsTheWritesOfTheLongCache(t *testing.T) {
+	claude.Replay(t, nil, "testdata/cache_1h.trace")
+	a := claude.New(agent.Config{})
+	defer closeAgent(t, a)
+
+	_, msgs, err := run(context.Background(), a, "Say hello")
+	require.NoError(t, err)
+
+	require.Len(t, msgs, 1)
+	assert.Equal(t, 5, msgs[0].Usage.Output, "the output is the count of message_delta")
+	assert.Equal(t, 30, msgs[0].Usage.CacheWrite)
+	assert.Equal(t, 25, msgs[0].Usage.CacheWriteLong, "message_delta has no cache_creation, so the long writes come from message_start")
+}

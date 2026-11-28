@@ -87,7 +87,7 @@ type streamEvent struct {
 	} `json:"delta"`
 	// Message is set on message_start.
 	Message *wireMessage `json:"message"`
-	// Usage is set on message_delta.
+	// Usage is set on message_delta. It has no cache_creation.
 	Usage *wireUsage `json:"usage"`
 }
 
@@ -155,6 +155,15 @@ type wireUsage struct {
 	OutputTokens             int `json:"output_tokens"`
 	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
 	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+	// CacheCreation splits CacheCreationInputTokens by the time that
+	// the cache keeps them. A message_delta event has none.
+	CacheCreation *wireCacheCreation `json:"cache_creation"`
+}
+
+// wireCacheCreation is the cache_creation object of a usage. The agent
+// reads only the writes of the 1-hour cache, because they cost more.
+type wireCacheCreation struct {
+	Ephemeral1hInputTokens int `json:"ephemeral_1h_input_tokens"`
 }
 
 // controlRequest is the request of a control_request line. The agent
