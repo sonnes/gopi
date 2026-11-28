@@ -86,14 +86,34 @@ func (h *Host) TakeHeld(id string) ([]Message, error) {
 	return held, nil
 }
 
+// CompactOption sets an option of [Host.Compact].
+type CompactOption func(*compactOpts)
+
+// compactOpts are the options of one [Host.Compact].
+type compactOpts struct {
+	// trigger is the trigger of the compaction entry, or "".
+	trigger string
+}
+
+// TriggerIdle marks a compaction that the caller starts while the
+// session is idle, such as before the prompt cache expires. The
+// gopi.compaction entry of the run stores the trigger
+// [session.TriggerIdle], for each driver.
+func TriggerIdle(o *compactOpts) { o.trigger = session.TriggerIdle }
+
 // Compact compacts the session id now, in a run of its own. The events of
 // the run go to the agent stream, as the events of each run do. A held
 // message runs after it. The instructions go to the strategy or the CLI of
-// the agent. A Codex agent ignores them.
+// the agent. A Codex agent ignores them. The end of the run sets
+// [Session.Cache] and [Session.LastRunCompact].
 //
 // If a run is active, Compact returns [ErrBusy]. If the session has no
 // message, Compact returns [ErrInvalid].
-func (h *Host) Compact(ctx context.Context, id, instructions string) error {
+func (h *Host) Compact(ctx context.Context, id, instructions string, opts ...CompactOption) error {
+	var o compactOpts
+	for _, opt := range opts {
+		opt(&o)
+	}
 	s, err := h.session(id)
 	if err != nil {
 		return err
@@ -114,7 +134,10 @@ func (h *Host) Compact(ctx context.Context, id, instructions string) error {
 	if len(s.runner.Log().Messages()) == 0 {
 		return fmt.Errorf("host: session %s: nothing to compact: %w", s.id, ErrInvalid)
 	}
-	s.beginRunLocked(func(ctx context.Context, runner agent.Runner) *agent.Stream {
+	s.beginRunLocked(true, func(ctx context.Context, runner agent.Runner) *agent.Stream {
+		if o.trigger != "" {
+			ctx = agent.WithCompactTrigger(ctx, o.trigger)
+		}
 		return runner.Compact(ctx, instructions)
 	})
 	return nil
@@ -150,14 +173,14 @@ func (s *hosted) startRunLocked(m Message) {
 	if m != nil {
 		s.wakePending = false
 	}
-	s.beginRunLocked(func(ctx context.Context, runner agent.Runner) *agent.Stream {
+	s.beginRunLocked(false, func(ctx context.Context, runner agent.Runner) *agent.Stream {
 		return s.stream(ctx, runner, m)
 	})
 }
 
 // beginRunLocked sets the session running, and runs the stream of start in
-// a new goroutine.
-func (s *hosted) beginRunLocked(start func(context.Context, agent.Runner) *agent.Stream) {
+// a new goroutine. compact marks the run of a [Host.Compact].
+func (s *hosted) beginRunLocked(compact bool, start func(context.Context, agent.Runner) *agent.Stream) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	s.run = ctx
 	s.cancelRun = cancel
@@ -165,26 +188,38 @@ func (s *hosted) beginRunLocked(start func(context.Context, agent.Runner) *agent
 	s.sess.StopReason = ""
 	s.sess.Error = ""
 	s.updateLocked()
-	s.runs.Go(func() { s.execute(ctx, start) })
+	s.runs.Go(func() { s.execute(ctx, compact, start) })
+}
+
+// outcome is what a run did, for [hosted.finish].
+type outcome struct {
+	end agent.EventAgentEnd
+	// compact marks the run of a [Host.Compact].
+	compact bool
+	// last is the last model call of the run.
+	last lastCall
 }
 
 // execute runs the stream of start, and sends each agent event to the
-// agent stream. Then it ends the run.
-func (s *hosted) execute(ctx context.Context, start func(context.Context, agent.Runner) *agent.Stream) {
+// agent stream. Then it ends the run. compact marks the run of a
+// [Host.Compact].
+func (s *hosted) execute(ctx context.Context, compact bool, start func(context.Context, agent.Runner) *agent.Stream) {
+	out := outcome{compact: compact}
 	runner, err := s.freshRunner(ctx)
 	if err != nil {
-		s.finish(ctx, agent.EventAgentEnd{}, err)
+		s.finish(ctx, out, err)
 		return
 	}
 	stream := start(ctx, runner)
-	var end agent.EventAgentEnd
+	var calls callTracker
 	for ev, err := range stream.Events() {
 		if err != nil {
 			break
 		}
+		calls.track(ev)
 		switch e := ev.(type) {
 		case agent.EventAgentEnd:
-			end = e
+			out.end = e
 		case agent.EventBackground:
 			s.setTasks(e)
 		}
@@ -202,7 +237,8 @@ func (s *hosted) execute(ctx context.Context, start func(context.Context, agent.
 		reason = StopRestarted
 	}
 	s.host.endChildren(s.id, reason, closed)
-	s.finish(ctx, end, err)
+	out.last = calls.last
+	s.finish(ctx, out, err)
 }
 
 // stream starts the run of m on runner. With no m, it continues the
@@ -216,8 +252,9 @@ func (s *hosted) stream(ctx context.Context, runner agent.Runner, m Message) *ag
 }
 
 // finish ends the active run, and starts the run of the next held
-// message. After [StopLost], it starts none.
-func (s *hosted) finish(ctx context.Context, end agent.EventAgentEnd, err error) {
+// message. After [StopLost], it starts none. It sets the cache of the
+// session from the last model call of the run.
+func (s *hosted) finish(ctx context.Context, out outcome, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A session that ends its last run waits for its idle time.
@@ -236,8 +273,10 @@ func (s *hosted) finish(ctx context.Context, end agent.EventAgentEnd, err error)
 	s.calls = nil
 	s.sess.StopReason = reason
 	s.sess.Error = msg
-	s.sess.Usage = end.Usage
-	s.sess.UsageByModel = end.UsageByModel
+	s.sess.Usage = out.end.Usage
+	s.sess.UsageByModel = out.end.UsageByModel
+	s.sess.Cache = cacheOf(s.sess.Cache, out.last)
+	s.sess.LastRunCompact = out.compact
 	s.updateLocked()
 	if s.closing {
 		return

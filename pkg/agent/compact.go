@@ -196,6 +196,7 @@ func (a *Agent) compact(
 	})
 	data := session.Compaction{
 		Strategy: res.Strategy,
+		Trigger:  CompactTrigger(ctx),
 		Model:    a.lm.Model.ID,
 		Usage:    res.Usage,
 	}
@@ -260,4 +261,23 @@ func estimateEntries(entries []session.Entry) int {
 		total += ai.EstimateTokens(e.Message)
 	}
 	return total
+}
+
+// compactTriggerKey is the context key of [WithCompactTrigger].
+type compactTriggerKey struct{}
+
+// WithCompactTrigger returns ctx with the trigger of each compaction that
+// runs with it, such as [session.TriggerIdle]. Each driver stores the
+// trigger in [session.Compaction.Trigger], in place of its own trigger.
+// The context is the way in, because [Runner.Compact] and the auto
+// compaction of a CLI take no options.
+func WithCompactTrigger(ctx context.Context, trigger string) context.Context {
+	return context.WithValue(ctx, compactTriggerKey{}, trigger)
+}
+
+// CompactTrigger returns the trigger of [WithCompactTrigger] in ctx, or
+// "".
+func CompactTrigger(ctx context.Context) string {
+	trigger, _ := ctx.Value(compactTriggerKey{}).(string)
+	return trigger
 }

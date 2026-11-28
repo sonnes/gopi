@@ -15,6 +15,9 @@ const KindCompaction = "gopi.compaction"
 const (
 	TriggerManual = "manual"
 	TriggerAuto   = "auto"
+	// TriggerIdle marks a compaction that a caller starts while the
+	// session is idle, before the prompt cache expires.
+	TriggerIdle = "idle"
 )
 
 // Edit replaces the entries from First to Last with Messages. The edits
@@ -39,7 +42,8 @@ type Compaction struct {
 	// Strategy names the strategy that made the edits.
 	Strategy string `json:"strategy,omitempty"`
 	// Trigger is "manual" or "auto" for a compaction of a CLI. It is empty
-	// for a compaction of the harness.
+	// for a compaction of the harness. If the caller of a compaction gives
+	// a trigger, such as [TriggerIdle], each driver stores that trigger.
 	Trigger string `json:"trigger,omitempty"`
 	// Edits apply in order.
 	Edits []Edit `json:"edits"`

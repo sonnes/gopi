@@ -103,6 +103,10 @@ type Config struct {
 	// compaction. 0 keeps the default of the driver. Each driver honors it.
 	// On the harness, a strategy of Compaction wins.
 	AutoCompact int
+	// CacheRetention is how long the provider keeps the prompt cache of
+	// each model call. If it is empty, the provider keeps its default. Only
+	// the harness reads it, because a CLI sets its own cache.
+	CacheRetention ai.Retention
 	// Tools is the full set of tools of the agent. Without Tools, the
 	// agent has no tool. A driver of a CLI reads only the name of each
 	// tool: it maps a well-known name to a tool of its CLI, and skips a

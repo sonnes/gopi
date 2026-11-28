@@ -85,6 +85,11 @@ type Session struct {
 	// UsageByModel is Usage, split by the model ID of each call. It is
 	// nil if the agent does not know the model of its calls.
 	UsageByModel map[string]ai.Usage `json:"usage_by_model,omitempty"`
+	// Cache is the state of the prompt cache after the last run. It is
+	// zero before the first model call.
+	Cache Cache `json:"cache,omitzero"`
+	// LastRunCompact is true if the last run was a [Host.Compact].
+	LastRunCompact bool `json:"last_run_compact,omitempty"`
 	// Model is the model spec of the session.
 	Model string `json:"model,omitempty"`
 	// Effort is the thinking level of the config, or empty.
@@ -99,6 +104,27 @@ type Session struct {
 	// in the store has the same time.
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Cache is the state of the prompt cache of a session. The end of each
+// run that made a model call sets it from the last call of the run.
+type Cache struct {
+	// WarmUntil is the start of the last model call plus TTL. After it,
+	// the next call writes the context to the cache again.
+	WarmUntil time.Time `json:"warm_until,omitzero"`
+	// TTL is how long the provider keeps the cache. Only the usage of a
+	// call sets it, because a TTL from the config is a guess: a provider
+	// can ignore the retention, or keep the cache for longer. A call that
+	// wrote the long cache sets [agent.CacheTTLLong], and a call that
+	// wrote only the short cache sets [agent.CacheTTLShort]. A call that
+	// wrote no cache keeps the TTL of the session. A session with no TTL
+	// has a zero WarmUntil.
+	TTL time.Duration `json:"ttl,omitempty"`
+	// ContextTokens is the size of the context of the last model call:
+	// its input, its cache reads, and its cache writes. It is not the sum
+	// of [Session.Usage]. After a compaction, it is the size of the view
+	// that the compaction left.
+	ContextTokens int `json:"context_tokens,omitempty"`
 }
 
 // clone returns a copy of i that shares no slice with i.

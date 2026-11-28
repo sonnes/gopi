@@ -63,6 +63,23 @@ func TestCompactOnTheCLI(t *testing.T) {
 	assert.Equal(t, strategyName, got[1].Strategy)
 }
 
+func TestCompactStoresTheTriggerOfTheCaller(t *testing.T) {
+	ctx := context.Background()
+	useTraces(t, []string{"compact.trace"})
+	a := newAgent(t, agent.Config{})
+	_, _, err := collect(a.Run(ctx, session.Text("Hi.")))
+	require.NoError(t, err)
+
+	idle := agent.WithCompactTrigger(ctx, session.TriggerIdle)
+	_, _, err = collect(a.Compact(idle, ""))
+	require.NoError(t, err)
+
+	got := compactions(t, a)
+	require.Len(t, got, 2)
+	assert.Equal(t, session.TriggerAuto, got[0].Trigger, "a compaction of the run")
+	assert.Equal(t, session.TriggerIdle, got[1].Trigger)
+}
+
 func TestCompactThatFails(t *testing.T) {
 	useTraces(t, []string{"compact_failed.trace"})
 	a := newAgent(t, agent.Config{})

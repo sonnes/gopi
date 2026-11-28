@@ -148,6 +148,9 @@ func (d *fakeDriver) Start(ctx context.Context, c agent.Config) (agent.Runner, e
 	if c.Sections != nil {
 		opts = append(opts, agent.System(c.Sections))
 	}
+	if c.CacheRetention != "" {
+		opts = append(opts, agent.CacheRetention(c.CacheRetention))
+	}
 	if c.Approve != nil {
 		opts = append(opts, agent.Approve(c.Approve))
 	}

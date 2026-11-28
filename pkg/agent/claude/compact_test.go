@@ -108,3 +108,24 @@ func TestAutoCompactGoesToTheCLI(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(got), "--autocompact 300000")
 }
+
+func TestCompactStoresTheTriggerOfTheCaller(t *testing.T) {
+	claude.Replay(t, nil, "testdata/compact.trace")
+	a := claude.New(agent.Config{})
+	defer closeAgent(t, a)
+	ctx := context.Background()
+	_, _, err := run(ctx, a, "Hi")
+	require.NoError(t, err)
+
+	idle := agent.WithCompactTrigger(ctx, session.TriggerIdle)
+	_, err = collectCompact(t, a.Compact(idle, "keep the schema"))
+	require.NoError(t, err)
+
+	var stored session.Compaction
+	for _, e := range a.Log().Entries() {
+		if e.Kind == session.KindCompaction {
+			require.NoError(t, json.Unmarshal(e.Data, &stored))
+		}
+	}
+	assert.Equal(t, session.TriggerIdle, stored.Trigger)
+}

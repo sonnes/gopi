@@ -258,8 +258,9 @@ func (s *hosted) newRunner(ctx context.Context) (agent.Runner, agent.State, erro
 		Hooks:     hooks,
 		Tools:     h.tools,
 
-		Compaction:  h.compaction,
-		AutoCompact: config.AutoCompact,
+		Compaction:     h.compaction,
+		AutoCompact:    config.AutoCompact,
+		CacheRetention: config.CacheRetention,
 	})
 	if err != nil {
 		return nil, agent.State{}, fmt.Errorf("host: start session %s: %w", s.id, err)

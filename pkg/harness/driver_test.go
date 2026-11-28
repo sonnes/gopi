@@ -406,6 +406,22 @@ func TestStartGivesTheAutoCompactSizeToTheDefaultStrategy(t *testing.T) {
 	)
 }
 
+func TestStartGivesTheCacheRetentionToEachCall(t *testing.T) {
+	p := &script{responses: []ai.Message{reply("done")}}
+	a := start(t, harness.New(base(p)...), agent.Config{
+		SessionID:      "s1",
+		CacheRetention: ai.CacheLong,
+		Spec:           "fake/one",
+	})
+
+	run(t, a, "hi")
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	require.Len(t, p.opts, 1)
+	assert.Equal(t, ai.CacheLong, ai.RetentionOf(p.opts[0]))
+}
+
 func TestStartAppliesTheLimits(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "a.txt")
 	tests := []struct {

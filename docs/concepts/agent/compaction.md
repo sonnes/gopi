@@ -44,6 +44,7 @@ flowchart TD
 - A custom model reads serialized text and no cache, because a prefix belongs to one model.
 - A driver of a CLI ignores the strategy, because the CLI compacts its own session. The driver reads the compaction from the output of the CLI, and the log stores the entry with no edits, the trigger, and the sizes or the summary that the CLI gives.
 - `Runner.Compact` starts a compaction on each driver: `/compact` for Claude Code, `thread/compact/start` for Codex, and the strategy for the harness. Codex takes no instructions, so its driver ignores them.
+- `WithCompactTrigger` puts a trigger on the context of a compaction, and each driver stores that trigger in place of its own. The trigger goes on the context, because `Runner.Compact` and the auto compaction of a CLI take no options.
 - `Config.AutoCompact` gives each driver one size: `--autocompact` for Claude Code, `model_auto_compact_token_limit` for Codex, and the limit of `Summarize` for the harness. A strategy of `Config.Compaction` wins on the harness.
 - A compaction of a CLI can drop a change of the sections, so the next run sends each section again.
 - The user message rules of the `Summarize` prompt come from Claude Code.

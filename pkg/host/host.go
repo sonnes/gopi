@@ -284,6 +284,11 @@ type Config struct {
 	// AutoCompact is the size of the context, in tokens, that starts a
 	// compaction. 0 keeps the default of the driver.
 	AutoCompact int `json:"auto_compact,omitempty"`
+	// CacheRetention is how long the provider keeps the prompt cache of
+	// each model call, such as [ai.CacheLong] for the 1-hour cache. If it
+	// is empty, the provider keeps its default. Only the harness reads
+	// it, because a CLI sets its own cache.
+	CacheRetention ai.Retention `json:"cache_retention,omitempty"`
 }
 
 // Create makes the session of config, keeps config in it, and starts its

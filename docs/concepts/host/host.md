@@ -38,6 +38,9 @@ flowchart LR
 - `Open` makes each session that ran or waited idle, with the stop reason `restarted`, because no agent outlives a restart.
 - A run or a start that fails with `agent.ErrNoConversation` ends with the stop reason `lost`. The CLI lost its conversation, and the next run starts with an empty context. A caller can then give the next run the context again, for example with a summary. After `lost`, the host starts no held message and no wake, because the conversation is gone. `TakeHeld` gives the held messages back, so the caller can send them to a new session.
 - `Release` stops the agent of an idle session, and `IdleTimeout` does it after an idle time. The agent of a CLI then frees its process, and the next message starts the agent again from the session config. An agent that ran to `Close` lost, because each idle session then kept a CLI process alive. A session that runs a child in the background keeps its agent. A session with an open background task, such as a build or a wakeup of the Claude Code agent, keeps its agent until the task ends or `HoldLimit` passes, 4 hours by default. A release that ignored the tasks lost, because the close of the CLI stopped each build and each wakeup in the middle. `EndBackground` stops the agent of an idle session that has open work, for the stop of a person.
+- The end of each run sets the cache state of the session from the last model call of the run. The sum in `Usage` counts the context once for each call, so it does not give the size of the next call. A caller then knows when the prompt cache expires, and how much a call after that time writes again.
+- The TTL of the cache comes from the cache writes of the last call, then from the TTL that the session has, then from the agent. A call that reads the cache and writes none keeps the TTL of the last write, because the provider keeps the time of the write. The host keeps the cache state in the stored session, so a restart keeps it.
+- `Compact` with `TriggerIdle` marks a compaction that the caller starts on an idle session, and the compaction entry stores the trigger `idle` on each driver. The host gives the trigger on the context of the run, because `Runner.Compact` takes only the instructions, and a CLI reports its own trigger. `LastRunCompact` tells a caller that the context in the cache is the compacted one.
 - A message to a running session steers it, if the agent is a steerer. Otherwise the host holds the message for the end of the run, so a message is never lost.
 - A call waits for its confirmation on a channel of its own, so calls wait at the same time and end in any order.
 - The host checks the [permission rules](../permission/permission.md) of a session for each driver: the rules of the config, the rules of `Rules`, and the grants. One rule then matches the same calls on each driver that runs the rules hook. The driver gets only the Deny rules, to remove a tool.
@@ -62,6 +65,7 @@ flowchart LR
 | Change how an agent file fills a session config     | `pkg/host/agentfile.go` |
 | Change how the agent of a session starts or stops   | `pkg/host/session.go`   |
 | Change how a message steers, waits, or runs         | `pkg/host/run.go`       |
+| Change the cache state of a session                 | `pkg/host/cache.go`     |
 | Change how a call waits for Confirm                 | `pkg/host/approval.go`  |
 | Change how the rules and the grants decide a call   | `pkg/host/rules.go`     |
 | Change how a reader gets the state and the events   | `pkg/host/hub.go`       |

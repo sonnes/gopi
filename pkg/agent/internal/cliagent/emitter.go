@@ -140,7 +140,12 @@ func (e *Emitter) CompactionStart() {
 }
 
 // Compaction stores the compaction that the CLI did, and sends its event.
+// The trigger of [agent.WithCompactTrigger] in ctx replaces the trigger
+// of the CLI.
 func (e *Emitter) Compaction(ctx context.Context, data session.Compaction) error {
+	if trigger := agent.CompactTrigger(ctx); trigger != "" {
+		data.Trigger = trigger
+	}
 	entry, err := session.Custom(session.KindCompaction, data)
 	if err != nil {
 		return err
