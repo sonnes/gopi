@@ -1,0 +1,53 @@
+---
+title: Agent File
+description: How each driver applies an agent file and the preloaded skills to the config of an agent, with one set of rules for a main agent and a subagent.
+package: pkg/internal/resolve
+read_when:
+  - An agent file sets a field that the agent does not get
+  - A preloaded skill does not reach the prompt
+  - A subagent runs on a model, a mode, or tools that you do not expect
+---
+
+# Agent File
+
+An agent file is a `def.Agent` that the config of an agent names. Package `resolve` applies it: `Agent` gives the plan of a main agent, and `Subagent` gives the plan of a subagent from the plan of its parent. A plan is the config with the file applied, the loaded definitions, and the prompt sections of the file.
+
+```mermaid
+flowchart LR
+  accTitle: Each driver applies the agent file
+  accDescr: The host passes the config and the definitions to the driver. At each start, the driver calls resolve.Agent and runs the plan. The harness calls resolve.Subagent for each subagent.
+  H[host.Config] -->|pass through| C[agent.Config]
+  C --> D{driver start}
+  D -->|resolve.Agent| P[plan]
+  P --> R[harness, Claude Code, Codex]
+  P -->|resolve.Subagent| S[plan of a subagent]
+```
+
+## Design
+
+- Each driver calls `Agent` at each start of an agent, and the host never loads the definitions. An edit of an agent file then reaches the next start of a running session. The cost: a typo in an agent name or a skill name fails the first run, and not `Create`.
+- A field that the config sets wins, and the file fills each empty field. The config of a session is the choice of a person, and the file is a default.
+- The permission mode is the stricter of the mode of the config and the mode of the file. A file then cannot give more access than a person gave. An empty mode counts as `default`.
+- An entry of `disallowedTools` with no content removes the tool. An entry with content is a Deny rule. The rule is the same for a main agent and a subagent, so one file has one meaning on each path.
+- The plan gives the prompt of the file, the skill rules, and the body of each preloaded skill as sections. Each driver sends them, so a preload works on Claude Code and Codex, and a CLI session gets the same skill rules as a harness session.
+- The skill rules go to the model only if the runtime has a skill tool, the config keeps it, and one skill is callable by the model. The prompt then never names a tool that the model does not have.
+- A subagent gets the model of its file only if the runtime can run it. Agent files from other tools name models such as `sonnet`, so such a file runs on the model of the parent.
+- An unknown mode, effort, or skill name in a file is an error for a main agent and a subagent, so a typo does not change the behavior with no message.
+- The driver does not take the model of the file for a main agent, because the model picks the driver before the start. `cmd/gopi` reads the model of the file to pick the model.
+
+## Map
+
+| Task                                                 | File                              |
+| ---------------------------------------------------- | --------------------------------- |
+| Change a rule of an agent file or a preload          | `pkg/internal/resolve/resolve.go` |
+| Change what a CLI driver can run or load             | `pkg/agent/internal/cliagent/cliagent.go` |
+| Change what the harness can run or load              | `pkg/harness/assembly.go`         |
+| Change how the harness starts a subagent             | `pkg/harness/agent_tool.go`       |
+
+## Related Concepts
+
+- [Definition](definition.md)
+- [Driver](../agent/driver.md)
+- [Section](../agent/section.md)
+- [Agent Tool](../harness/agent-tool.md)
+- [Permission](../permission/permission.md)

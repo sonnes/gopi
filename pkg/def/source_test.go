@@ -18,7 +18,7 @@ func (s failingSource) Load(context.Context) (def.Set, error) {
 	return def.Set{}, s.err
 }
 
-func TestLayers_LaterSourceWinsAtTheEarlierPosition(t *testing.T) {
+func TestLayers_LaterItemWinsAndTheEarlierItemGoes(t *testing.T) {
 	low := def.Set{
 		Instructions: []def.Instruction{{Path: "low", Text: "low"}},
 		Agents:       []def.Agent{{Name: "a", Prompt: "low"}, {Name: "b", Prompt: "low"}},
@@ -35,17 +35,20 @@ func TestLayers_LaterSourceWinsAtTheEarlierPosition(t *testing.T) {
 	require.NoError(t, err)
 	want := def.Set{
 		Instructions: []def.Instruction{{Path: "low", Text: "low"}, {Path: "high", Text: "high"}},
-		Agents:       []def.Agent{{Name: "a", Prompt: "high"}, {Name: "b", Prompt: "low"}},
-		Skills:       []def.Skill{{Name: "x", Body: "high"}, {Name: "y", Body: "low"}},
+		Agents:       []def.Agent{{Name: "b", Prompt: "low"}, {Name: "a", Prompt: "high"}},
+		Skills:       []def.Skill{{Name: "y", Body: "low"}, {Name: "x", Body: "high"}},
 	}
 	assert.Equal(t, want, set)
 }
 
-func TestLayers_SkipsANilSource(t *testing.T) {
-	set, err := def.Layers(nil, def.Set{Agents: []def.Agent{{Name: "a"}}}).Load(t.Context())
+func TestLayers_KeepsTheErrorsOfEachSource(t *testing.T) {
+	low := def.Set{Errors: []error{&def.FileError{Path: "low.md", Err: errors.New("bad")}}}
+	high := def.Set{Errors: []error{&def.FileError{Path: "high.md", Err: errors.New("bad")}}}
+
+	set, err := def.Layers(low, high).Load(t.Context())
 
 	require.NoError(t, err)
-	assert.Equal(t, []def.Agent{{Name: "a"}}, set.Agents)
+	assert.Equal(t, append(low.Errors, high.Errors...), set.Errors)
 }
 
 func TestLayers_ASourceErrorFails(t *testing.T) {
@@ -56,41 +59,19 @@ func TestLayers_ASourceErrorFails(t *testing.T) {
 	assert.ErrorIs(t, err, boom)
 }
 
-func TestSet_SkillNames(t *testing.T) {
+func TestSet_SkillGivesTheLastSkillWithTheName(t *testing.T) {
 	set := def.Set{Skills: []def.Skill{
-		{Name: "deploy", Qualifier: "ops"},
+		{Name: "deploy", Body: "first"},
 		{Name: "lint"},
-		{Name: "deploy"},
+		{Name: "deploy", Body: "last"},
 	}}
 
-	assert.Equal(t, []string{"ops:deploy", "lint", "deploy"}, set.SkillNames())
-}
+	got, ok := set.Skill("deploy")
+	assert.True(t, ok)
+	assert.Equal(t, "last", got.Body)
 
-func TestSet_Skill(t *testing.T) {
-	set := def.Set{Skills: []def.Skill{
-		{Name: "deploy", Qualifier: "ops", Body: "ops"},
-		{Name: "deploy", Body: "bare"},
-		{Name: "lint", Qualifier: "ci", Body: "lint"},
-	}}
-
-	tests := []struct {
-		name string
-		body string
-		ok   bool
-	}{
-		{name: "deploy", body: "bare", ok: true},
-		{name: "ops:deploy", body: "ops", ok: true},
-		{name: "lint", body: "lint", ok: true},
-		{name: "ci:lint", body: "lint", ok: true},
-		{name: "missing"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s, ok := set.Skill(tt.name)
-			assert.Equal(t, tt.ok, ok)
-			assert.Equal(t, tt.body, s.Body)
-		})
-	}
+	_, ok = set.Skill("missing")
+	assert.False(t, ok)
 }
 
 func TestSet_AgentGivesTheLastAgentWithTheName(t *testing.T) {
@@ -129,9 +110,8 @@ func TestAgent_InheritsModel(t *testing.T) {
 
 func TestSet_Slash(t *testing.T) {
 	set := def.Set{Skills: []def.Skill{
-		{Name: "deploy", Qualifier: "ops"},
 		{Name: "deploy"},
-		{Name: "lw-tasks", NoModelCall: true},
+		{Name: "lw-tasks", DisableModelInvocation: true},
 	}}
 
 	tests := []struct {
@@ -144,7 +124,6 @@ func TestSet_Slash(t *testing.T) {
 		{text: "/lw-tasks", name: "lw-tasks", ok: true},
 		{text: "/lw-tasks\nFile a task", name: "lw-tasks", rest: "\nFile a task", ok: true},
 		{text: "/deploy now", name: "deploy", rest: " now", ok: true},
-		{text: "/ops:deploy now", name: "ops:deploy", rest: " now", ok: true},
 		{text: "/missing now"},
 		{text: "/lw-tasks, now"},
 		{text: "lw-tasks now"},
@@ -162,12 +141,40 @@ func TestSet_Slash(t *testing.T) {
 	}
 }
 
-func TestSet_LoadGivesACopy(t *testing.T) {
-	set := def.Set{Skills: []def.Skill{{Name: "deploy", Body: "b"}}}
+func TestSet_LoadGivesADeepCopy(t *testing.T) {
+	set := def.Set{
+		Skills: []def.Skill{{
+			Name:         "deploy",
+			AllowedTools: []string{"Read"},
+			Extra:        def.Extra{"metadata": map[string]any{"owner": "ops"}, "paths": []any{"a"}},
+		}},
+		Agents: []def.Agent{{
+			Name:            "reviewer",
+			Tools:           []string{"Read"},
+			DisallowedTools: []string{"Bash"},
+			Skills:          []string{"deploy"},
+			Extra:           def.Extra{"hooks": map[string]any{"pre": []any{"x"}}},
+		}},
+		Errors: []error{errors.New("bad")},
+	}
 
 	got, err := set.Load(t.Context())
 	require.NoError(t, err)
-	got.Skills[0].Body = "changed"
+	got.Skills[0].AllowedTools[0] = "changed"
+	got.Skills[0].Extra["metadata"].(map[string]any)["owner"] = "changed"
+	got.Skills[0].Extra["paths"].([]any)[0] = "changed"
+	got.Agents[0].Tools[0] = "changed"
+	got.Agents[0].DisallowedTools[0] = "changed"
+	got.Agents[0].Skills[0] = "changed"
+	got.Agents[0].Extra["hooks"].(map[string]any)["pre"].([]any)[0] = "changed"
+	got.Errors[0] = nil
 
-	assert.Equal(t, "b", set.Skills[0].Body)
+	assert.Equal(t, "Read", set.Skills[0].AllowedTools[0])
+	assert.Equal(t, "ops", set.Skills[0].Extra["metadata"].(map[string]any)["owner"])
+	assert.Equal(t, "a", set.Skills[0].Extra["paths"].([]any)[0])
+	assert.Equal(t, "Read", set.Agents[0].Tools[0])
+	assert.Equal(t, "Bash", set.Agents[0].DisallowedTools[0])
+	assert.Equal(t, "deploy", set.Agents[0].Skills[0])
+	assert.Equal(t, "x", set.Agents[0].Extra["hooks"].(map[string]any)["pre"].([]any)[0])
+	assert.Error(t, set.Errors[0])
 }

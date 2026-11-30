@@ -1,28 +1,21 @@
 package def
 
-import "io/fs"
-
-// qualifierSep divides the qualifier from the name in
-// [Skill.QualifiedName].
-const qualifierSep = ":"
+import (
+	"io/fs"
+	"slices"
+)
 
 // Skill is a named body of instructions that the model loads on demand.
 // The system prompt holds only the name and the description. The body
 // reaches the model as the result of the skill tool, so the prompt does
 // not change when the model loads a skill.
 //
-// A reader of SKILL.md files sets the fields from the frontmatter. The
-// doc comment of each field names its frontmatter key.
+// The doc comment of each field names its frontmatter key.
 type Skill struct {
 	// Name identifies the skill. The model gives it to the skill tool.
 	// A reader of files sets it to the name of the skill folder. In
 	// code, the caller sets it.
 	Name string
-	// Qualifier tells two skills with the same name apart, such as
-	// "ops" in "ops:deploy". The caller sets it. A reader of files
-	// leaves it empty, so a later skill with the same name replaces an
-	// earlier one.
-	Qualifier string
 	// Description tells the model when to load the skill. A reader sets
 	// it to "description", then "\n\n" and "when_to_use" if the file
 	// has it. If "description" is empty, the reader uses the first line
@@ -34,9 +27,6 @@ type Skill struct {
 	// examples. The skill tool reads a file from it by path. Files is
 	// nil if the skill has no support files.
 	Files fs.FS
-	// Path is the location of the SKILL.md file, for a reader. It is
-	// empty for a skill in code.
-	Path string
 	// AllowedTools lists the tools that the skill can use without a
 	// permission prompt. The frontmatter key is "allowed-tools". It is
 	// nil by default.
@@ -44,28 +34,26 @@ type Skill struct {
 	// Model is the model that runs the skill. The frontmatter key is
 	// "model". If it is empty, the skill uses the model of the agent.
 	Model string
-	// NoModelCall stops the model from loading the skill. Only the user
-	// can then load it. The frontmatter key is
+	// DisableModelInvocation stops the model from loading the skill.
+	// Only the user can then load it. The frontmatter key is
 	// "disable-model-invocation". It is false by default.
-	NoModelCall bool
-	// Fork runs the skill in a subagent with its own context. The
-	// frontmatter sets it with "context: fork". It is false by default.
-	Fork bool
-	// Agent names the subagent that runs a fork. The frontmatter key is
-	// "agent". If it is empty, the harness picks the subagent.
-	Agent string
+	DisableModelInvocation bool
+	// Scope is the scope of the source that read the skill, such as
+	// "user" or "project". It is empty for a skill in code.
+	Scope string
+	// Path is the path of the SKILL.md file. It is empty for a skill in
+	// code.
+	Path string
 	// Extra holds each frontmatter key that no field takes, such as
-	// "metadata", "license", "hooks", "paths", and "user-invocable". It
-	// also holds "name" if the frontmatter name is not the folder name.
-	// It is nil if there are no other keys.
+	// "context", "agent", "metadata", "license", "hooks", "paths", and
+	// "user-invocable". It also holds "name" if the frontmatter name is
+	// not the folder name. It is nil if there are no other keys.
 	Extra Extra
 }
 
-// QualifiedName returns the qualifier, a colon, and the name, such as
-// "apps/web:deploy". If the qualifier is empty, it returns the name.
-func (s Skill) QualifiedName() string {
-	if s.Qualifier == "" {
-		return s.Name
-	}
-	return s.Qualifier + qualifierSep + s.Name
+// clone returns a copy of s with a new list and a new Extra.
+func (s Skill) clone() Skill {
+	s.AllowedTools = slices.Clone(s.AllowedTools)
+	s.Extra = s.Extra.clone()
+	return s
 }

@@ -33,6 +33,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -42,7 +43,9 @@ import (
 	"github.com/sonnes/gopi/pkg/agent/internal/clihook"
 	"github.com/sonnes/gopi/pkg/agent/internal/sections"
 	"github.com/sonnes/gopi/pkg/ai"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/session"
+	"github.com/sonnes/gopi/pkg/tool"
 )
 
 // Core is the session of a CLI agent: its log, its store, its state, the
@@ -70,12 +73,9 @@ func New(name string, c *agent.Config) *Core {
 }
 
 // Open returns the core of an agent of c over the session c.SessionID.
-// It fails if a name of Skills has no skill. Without a Store in c, Open
-// keeps the session in a [session.MemoryStore].
+// Without a Store in c, Open keeps the session in a
+// [session.MemoryStore].
 func Open(ctx context.Context, name string, c agent.Config) (*Core, error) {
-	if err := clidefs.CheckSkills(ctx, c.Defs, c.Skills); err != nil {
-		return nil, fmt.Errorf("%s: %w", name, err)
-	}
 	store := c.Store
 	if store == nil {
 		store = session.NewMemoryStore()
@@ -86,6 +86,32 @@ func Open(ctx context.Context, name string, c agent.Config) (*Core, error) {
 	}
 	return newCore(name, c, log, store), nil
 }
+
+// Resolve returns the plan of an agent of the CLI name with the config
+// c. See [resolve.Agent]. The CLI runs a subagent on a spec of the
+// account of c.Spec only, and it has a skill tool if the Tools of c
+// have [tool.Skill].
+func Resolve(ctx context.Context, name string, c agent.Config) (resolve.Plan, error) {
+	rt := runtime{
+		folder:    clidefs.New("", c.Spec),
+		skillTool: slices.ContainsFunc(c.Tools, func(t tool.Tool) bool { return t.Info().Name == tool.Skill }),
+	}
+	plan, err := resolve.Agent(ctx, c, rt)
+	if err != nil {
+		return resolve.Plan{}, fmt.Errorf("%s: %w", name, err)
+	}
+	return plan, nil
+}
+
+// runtime is the [resolve.Runtime] of a CLI.
+type runtime struct {
+	folder    *clidefs.Folder
+	skillTool bool
+}
+
+func (r runtime) CanRun(model string) bool { return r.folder.Model(model) != "" }
+
+func (r runtime) SkillTool() bool { return r.skillTool }
 
 func newCore(name string, c agent.Config, log *session.Log, store session.Storer) *Core {
 	return &Core{

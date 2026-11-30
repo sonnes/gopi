@@ -1,4 +1,4 @@
-package fs_test
+package def_test
 
 import (
 	"io/fs"
@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sonnes/gopi/pkg/def"
-	storefs "github.com/sonnes/gopi/pkg/store/fs"
 )
 
 // writeFiles writes each file of files under dir, with its folders.
@@ -35,18 +34,21 @@ func TestDirReadsTheDefinitionsOfAFolder(t *testing.T) {
 		"agents/reviewer.md":       "---\nname: reviewer\ndescription: Review a diff.\n---\nRead the diff.\n",
 		"skills/deploy/SKILL.md":   "---\ndescription: Deploy the service.\n---\nRun make deploy.\n",
 		"skills/deploy/scripts/go": "make deploy\n",
+		"skills/bad/SKILL.md":      "no frontmatter\n",
 		"AGENTS.md":                "Use make.\n",
 	})
 
-	set, err := storefs.Dir(dir).Load(t.Context())
+	set, err := def.Dir("project", dir).Load(t.Context())
 	require.NoError(t, err)
 
 	require.Len(t, set.Agents, 1)
 	assert.Equal(t, "reviewer", set.Agents[0].Name)
+	assert.Equal(t, "project", set.Agents[0].Scope)
 	assert.Equal(t, filepath.Join(dir, "agents", "reviewer.md"), set.Agents[0].Path)
 
 	require.Len(t, set.Skills, 1)
 	assert.Equal(t, "deploy", set.Skills[0].Name)
+	assert.Equal(t, "project", set.Skills[0].Scope)
 	assert.Equal(t, filepath.Join(dir, "skills", "deploy", "SKILL.md"), set.Skills[0].Path)
 	got, err := readFile(set.Skills[0], "scripts/go")
 	require.NoError(t, err)
@@ -59,10 +61,13 @@ func TestDirReadsTheDefinitionsOfAFolder(t *testing.T) {
 		},
 	}
 	assert.Equal(t, want, set.Instructions)
+
+	badPath := filepath.Join(dir, "skills", "bad", "SKILL.md")
+	assert.Equal(t, []string{badPath}, fileErrorPaths(t, set.Errors))
 }
 
 func TestDirThatDoesNotExistGivesNothing(t *testing.T) {
-	set, err := storefs.Dir(filepath.Join(t.TempDir(), "missing")).Load(t.Context())
+	set, err := def.Dir("project", filepath.Join(t.TempDir(), "missing")).Load(t.Context())
 
 	require.NoError(t, err)
 	assert.Equal(t, def.Set{}, set)
@@ -70,7 +75,7 @@ func TestDirThatDoesNotExistGivesNothing(t *testing.T) {
 
 func TestDirReadsAFolderThatAppearsLater(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "later")
-	d := storefs.Dir(dir)
+	d := def.Dir("project", dir)
 
 	set, err := d.Load(t.Context())
 	require.NoError(t, err)
@@ -92,7 +97,7 @@ func TestDirDoesNotFollowALinkOutOfTheFolder(t *testing.T) {
 	link := filepath.Join(dir, "skills", "deploy", "secret")
 	require.NoError(t, os.Symlink(filepath.Join(outside, "secret"), link))
 
-	set, err := storefs.Dir(dir).Load(t.Context())
+	set, err := def.Dir("project", dir).Load(t.Context())
 	require.NoError(t, err)
 	require.Len(t, set.Skills, 1)
 	_, err = readFile(set.Skills[0], "secret")
@@ -104,13 +109,13 @@ func TestInstructionFiles(t *testing.T) {
 		"CLAUDE.md": "Claude rule.\n",
 		"AGENTS.md": "Agents rule.\n",
 	}
-	opt := storefs.InstructionFiles("CLAUDE.md", "GEMINI.md", "AGENTS.md")
+	opt := def.InstructionFiles("CLAUDE.md", "GEMINI.md", "AGENTS.md")
 
 	t.Run("Dir", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFiles(t, dir, files)
 
-		set, err := storefs.Dir(dir, opt).Load(t.Context())
+		set, err := def.Dir("project", dir, opt).Load(t.Context())
 		require.NoError(t, err)
 
 		want := []def.Instruction{
@@ -125,7 +130,7 @@ func TestInstructionFiles(t *testing.T) {
 			fsys[name] = file(text)
 		}
 
-		set, err := storefs.FS(fsys, opt).Load(t.Context())
+		set, err := def.FS("project", fsys, opt).Load(t.Context())
 		require.NoError(t, err)
 
 		want := []def.Instruction{

@@ -11,15 +11,14 @@ import (
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/harness"
-	storefs "github.com/sonnes/gopi/pkg/store/fs"
 )
 
 // listed returns the names that the skills section and the skill tool
 // give to the skills of asm.
 func listed(asm *harness.Assembly) []string {
 	var out []string
-	for i := range asm.Skills {
-		out = append(out, asm.SkillName(i))
+	for _, s := range asm.Skills {
+		out = append(out, s.Name)
 	}
 	return out
 }
@@ -30,7 +29,7 @@ func TestDefsGiveAgentsSkillsAndInstructions(t *testing.T) {
 	writeFile(t, dir, "agents/reviewer.md", "---\nname: reviewer\ndescription: Review a diff.\n---\nRead it.\n")
 	writeFile(t, dir, "AGENTS.md", "Use tabs.")
 
-	asm := assemblyOf(t, with(base(&script{}), harness.Defs(storefs.Dir(dir))), config(t))
+	asm := assemblyOf(t, with(base(&script{}), harness.Defs(def.Dir("project", dir))), config(t))
 
 	assert.Equal(t, []string{"deploy"}, listed(asm))
 	require.Len(t, asm.Agents, 1)
@@ -61,7 +60,7 @@ func TestALaterDirWinsForASkillName(t *testing.T) {
 
 	asm := assemblyOf(
 		t,
-		with(base(&script{}), harness.Defs(def.Layers(storefs.Dir(first), storefs.Dir(later)))),
+		with(base(&script{}), harness.Defs(def.Layers(def.Dir("project", first), def.Dir("project", later)))),
 		config(t),
 	)
 
@@ -76,35 +75,14 @@ func TestASkillInCodeAfterTheDefsWins(t *testing.T) {
 	c := config(t)
 	c.Defs = def.Set{Skills: []def.Skill{deploy}}
 
-	asm := assemblyOf(t, with(base(&script{}), harness.Defs(storefs.Dir(dir))), c)
+	asm := assemblyOf(t, with(base(&script{}), harness.Defs(def.Dir("project", dir))), c)
 
 	assert.Equal(t, []string{"deploy"}, listed(asm))
 	assert.Equal(t, "Deploy the service.", asm.Skills[0].Description)
 }
 
-func TestTheSkillToolTakesTheQualifiedName(t *testing.T) {
-	ops := def.Skill{
-		Name:        "deploy",
-		Qualifier:   "ops",
-		Description: "Ops deploy.",
-		Body:        "ops body",
-	}
-	p := &script{responses: []ai.Message{
-		callTool("c1", "skill", `{"name":"ops:deploy"}`),
-		reply("done"),
-	}}
-	c := config(t)
-	c.Defs = def.Set{Skills: []def.Skill{ops, deploy}}
-
-	a, err := harness.New(with(base(p), skillTool)...).New(context.Background(), c)
-	require.NoError(t, err)
-	run(t, a, "deploy it")
-
-	assert.Equal(t, "ops body", toolResult(t, a).Text())
-}
-
 func TestASkillThatTheModelCannotCallIsNotListed(t *testing.T) {
-	hidden := def.Skill{Name: "release", Description: "Cut a release.", Body: "x", NoModelCall: true}
+	hidden := def.Skill{Name: "release", Description: "Cut a release.", Body: "x", DisableModelInvocation: true}
 
 	c := config(t)
 	c.Defs = def.Set{Skills: []def.Skill{deploy, hidden}}
@@ -123,8 +101,8 @@ func TestInstructionsGoInTheOrderOfTheSources(t *testing.T) {
 	p := &script{responses: []ai.Message{reply("ok")}}
 	opts := with(base(p),
 		harness.Defs(def.Layers(
-			storefs.Dir(first),
-			storefs.Dir(later),
+			def.Dir("project", first),
+			def.Dir("project", later),
 			def.Set{Instructions: []def.Instruction{{Path: "code", Text: "code rule"}}},
 		)),
 	)
@@ -147,7 +125,7 @@ func TestAnInstructionEditReachesTheNextCall(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "AGENTS.md", "old rule")
 	p := &script{responses: []ai.Message{reply("a"), reply("b")}}
-	h := harness.New(with(base(p), harness.Defs(storefs.Dir(dir)))...)
+	h := harness.New(with(base(p), harness.Defs(def.Dir("project", dir)))...)
 
 	c := config(t)
 

@@ -57,7 +57,7 @@ type Host struct {
 	// compaction is the strategy of [Compaction], or nil.
 	compaction agent.Compactor
 	tools      []tool.Tool
-	// defs is the source of [Defs], or nil.
+	// defs is the source of [Defs]. It is an empty set by default.
 	defs def.Source
 	// sections returns the sections of a session, by ID.
 	sections SectionsFunc
@@ -120,13 +120,12 @@ func Tools(ts ...tool.Tool) Option {
 	}
 }
 
-// Defs sets the source of the definitions of each session, such as
-// skills that ship in the program. Each driver gets them. They are lower
-// than the folders of [Config.DefDirs], so a definition of a folder
-// replaces a definition of src with the same name. [Config.Agent] can
-// name an agent of src. A source is code, so the config value of a
-// session cannot keep it, and a session that started earlier gets the
-// definitions at its next start.
+// Defs sets the source of the agents and the skills of each session.
+// The host passes src to each driver, and never loads it. The driver
+// loads it at each start of an agent, so an edit of a definition
+// reaches the next start. [Config.Agent] names an agent of src. A
+// source is code, so the config value of a session cannot keep it.
+// Without Defs, a session has no definitions.
 func Defs(src def.Source) Option {
 	return func(h *Host) { h.defs = src }
 }
@@ -187,6 +186,7 @@ func HoldLimit(d time.Duration) Option {
 func Open(ctx context.Context, cat *catalog.Catalog, opts ...Option) (*Host, error) {
 	h := &Host{
 		cat:       cat,
+		defs:      def.Set{},
 		newID:     uuid.NewString,
 		holdLimit: DefaultHoldLimit,
 		sessions:  make(map[string]*hosted),
@@ -229,23 +229,14 @@ type Config struct {
 	// ID is the ID of the session. If it is empty, Create makes a new
 	// ID with the function of [IDs].
 	ID string `json:"id,omitempty"`
-	// DefDirs are folders with agents/, skills/, and AGENTS.md, lowest
-	// first. A later folder wins for a name. The host reads only the
-	// file of Agent. The driver gets the definitions of the folders after
-	// the definitions of [Defs].
-	DefDirs []string `json:"def_dirs,omitempty"`
-	// Agent names an agent file in DefDirs or in [Defs]. The file fills each empty field
-	// of Model, Mode, Effort, and a nil ToolNames. Its disallowed tools
-	// go after Deny, and its skills go after Skills. Create reads these
-	// once, so an edit of them changes only the sessions that start
-	// after it. The prompt of the file is the section [AgentSection],
-	// before [SkillRulesSection] and the sections of [Sections]. The host
-	// reads the prompt before each run, so an edit of the prompt reaches
-	// the next run.
-	// The host does not read the maxTurns key of the file.
+	// Agent names an agent file in [Defs]. The driver applies the file
+	// at each start of the agent, as [agent.Config.Agent] says, so an
+	// edit of the file reaches the next start. The host does not read
+	// the file: a name that Defs does not have fails the first run.
 	Agent string `json:"agent,omitempty"`
 	// Model is the model spec, such as "claude-code/claude-opus-5-5".
-	// It picks the driver. It is required if Agent gives no model.
+	// It picks the driver, so it is required, also with an Agent. The
+	// driver does not read the model of the agent file.
 	Model string `json:"model"`
 	// Effort is the thinking level of each model call. If it is empty,
 	// the driver keeps the default of the model.
@@ -259,7 +250,8 @@ type Config struct {
 	// AddDirs are folders outside Dir that the agent can read and write,
 	// as it does Dir. The mode still decides which calls ask first.
 	AddDirs []string `json:"add_dirs,omitempty"`
-	// Skills names the skills that the agent loads at the start.
+	// Skills names the skills to preload. A name that [Defs] does not
+	// have fails the first run.
 	Skills []string `json:"skills,omitempty"`
 	// ToolNames names the tools of the host that the agent can call, as
 	// the tools key of an agent file does. A name can be a gopi name or a
@@ -295,11 +287,12 @@ type Config struct {
 // agent. The session is idle, and [Host.Send] gives it its first
 // message.
 //
-// Create returns [ErrInvalid] for an effort that is not a thinking
-// level, an unknown mode, a rule that does not parse, a name of no tool
-// of the host, or an agent file that the definitions do not have. Such a
-// config makes no session. If the store has a session with the ID,
-// Create returns [ErrExists].
+// Create returns [ErrInvalid] for a config with no model, an effort
+// that is not a thinking level, an unknown mode, a rule that does not
+// parse, or a name of no tool of the host. Such a config makes no
+// session. Create does not read [Defs], so a bad agent file or skill
+// name fails the start of the agent. If the store has a session with
+// the ID, Create returns [ErrExists].
 // If the host closed, Create returns [ErrClosed]. If the driver fails,
 // Create returns its error. The session then stays idle, with
 // [StopError], and the next message starts the agent again.
@@ -307,12 +300,7 @@ func (h *Host) Create(ctx context.Context, config Config) (Session, error) {
 	if config.ID == "" {
 		config.ID = h.newID()
 	}
-	fromFile := config.ToolNames == nil && config.Agent != ""
-	config, err := h.withAgent(ctx, config)
-	if err == nil {
-		_, err = h.check(config, fromFile)
-	}
-	if err != nil {
+	if _, _, err := h.agentConfig(config); err != nil {
 		return Session{}, fmt.Errorf("host: session %s: %w", config.ID, err)
 	}
 
@@ -324,23 +312,78 @@ func (h *Host) Create(ctx context.Context, config Config) (Session, error) {
 	return s.snapshot(), err
 }
 
+// agentConfig returns the driver of config, and the [agent.Config] of a
+// start of its agent with the fields that config gives. The caller adds
+// the fields of the session, such as SessionID and Store. A config that
+// [Host.check] refuses is an error.
+func (h *Host) agentConfig(config Config) (agent.Driver, agent.Config, error) {
+	d, model, err := h.check(config)
+	if err != nil {
+		return nil, agent.Config{}, err
+	}
+	return d, agent.Config{
+		Spec:           config.Model,
+		Model:          model,
+		Agent:          config.Agent,
+		Effort:         config.Effort,
+		Mode:           config.Mode,
+		Dir:            config.Dir,
+		AddDirs:        config.AddDirs,
+		Defs:           h.defs,
+		Skills:         config.Skills,
+		ToolNames:      config.ToolNames,
+		Deny:           config.Deny,
+		MCP:            config.MCP,
+		Tools:          h.tools,
+		Compaction:     h.compaction,
+		AutoCompact:    config.AutoCompact,
+		CacheRetention: config.CacheRetention,
+	}, nil
+}
+
 // check returns an error that wraps [ErrInvalid] for each field of
 // config that a start of its agent cannot take, so a bad config fails
-// [Host.Create] and [Host.Update], and not the next run. fromFile
-// reports that the tool names came from the agent file. check returns
-// the driver of the model of config.
-func (h *Host) check(config Config, fromFile bool) (agent.Driver, error) {
+// [Host.Create] and [Host.Update], and not the next run. check returns
+// the driver and the model of the model of config.
+func (h *Host) check(config Config) (agent.Driver, ai.Model, error) {
 	err := errors.Join(
+		checkModel(config),
 		checkEffort(config),
 		checkMode(config),
 		config.rules().Validate(),
-		h.checkTools(config, fromFile),
+		h.checkTools(config),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", err, ErrInvalid)
+		return nil, ai.Model{}, fmt.Errorf("%w: %w", err, ErrInvalid)
 	}
-	d, _, err := h.cat.Driver(config.Model)
-	return d, err
+	return h.cat.Driver(config.Model)
+}
+
+// checkModel returns an error if config has no model, because the model
+// picks the driver.
+func checkModel(config Config) error {
+	if config.Model == "" {
+		return errors.New("no model; give a spec in Model")
+	}
+	return nil
+}
+
+// checkEffort returns an error if the effort of config is not a
+// thinking level, so that a typo fails Create and not the first model
+// call.
+func checkEffort(config Config) error {
+	if config.Effort == "" {
+		return nil
+	}
+	_, err := ai.ParseThinking(string(config.Effort))
+	return err
+}
+
+// checkMode returns an error if the mode of config is not a mode of
+// gopi. Without it, an unknown mode fails only the next start.
+func checkMode(config Config) error {
+	_, err := permission.ParseMode(string(config.Mode))
+	return err
 }
 
 // rules returns the Allow, Ask, and Deny rules of config.
@@ -353,18 +396,13 @@ func (config Config) rules() permission.Rules {
 }
 
 // checkTools returns an error that wraps [tool.ErrUnknownTool] for a
-// name of config that names no tool of the host. fromFile reports that
-// the names came from the agent file, so the error names the file.
-func (h *Host) checkTools(config Config, fromFile bool) error {
+// name of config that names no tool of the host.
+func (h *Host) checkTools(config Config) error {
 	_, err := tool.Select(h.tools, config.ToolNames)
-	if err == nil {
-		return nil
+	if err != nil {
+		return fmt.Errorf("%w; add the tool to host.Tools", err)
 	}
-	err = fmt.Errorf("%w; add the tool to host.Tools", err)
-	if fromFile {
-		return fmt.Errorf("agent file %q: %w", config.Agent, err)
-	}
-	return err
+	return nil
 }
 
 // add writes the session of config to the store, and adds it to the

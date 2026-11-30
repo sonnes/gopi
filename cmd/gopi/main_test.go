@@ -193,7 +193,7 @@ func TestPrintModels(t *testing.T) {
 	}
 }
 
-func TestDefDirs(t *testing.T) {
+func TestTheDefinitionFolders(t *testing.T) {
 	tests := []struct {
 		name string
 		dirs []string

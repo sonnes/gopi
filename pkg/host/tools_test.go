@@ -25,39 +25,18 @@ func TestTheHostGivesItsToolListToTheDriver(t *testing.T) {
 }
 
 func TestCreateFailsOnANameOutsideTheToolList(t *testing.T) {
-	dir := t.TempDir()
-	writeAgent(t, dir, "browser", "---\nname: browser\ndescription: Browse.\ntools: [Read, WebFetch]\n---\nBrowse.\n")
-	tests := []struct {
-		name    string
-		config  host.Config
-		errText string
-	}{
-		{
-			name:    "a name of the config",
-			config:  host.Config{ToolNames: []string{"Read", "lookup2"}},
-			errText: `host: session s1: tool: unknown tool: "lookup2" is not in the tool list; add the tool to host.Tools: host: invalid input`,
-		},
-		{
-			name:    "a name of the agent file",
-			config:  host.Config{DefDirs: []string{dir}, Agent: "browser"},
-			errText: `host: session s1: agent file "browser": tool: unknown tool: "WebFetch" is not in the tool list; add the tool to host.Tools: host: invalid input`,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f := newFixture(t)
-			config := tt.config
-			config.ID = "s1"
-			config.Model = "fake/m"
+	f := newFixture(t)
 
-			_, err := f.h.Create(context.Background(), config)
+	_, err := f.h.Create(context.Background(), host.Config{
+		ID:        "s1",
+		Model:     "fake/m",
+		ToolNames: []string{"Read", "lookup2"},
+	})
 
-			require.ErrorIs(t, err, tool.ErrUnknownTool)
-			assert.EqualError(t, err, tt.errText)
-			_, ok := f.h.Get("s1")
-			assert.False(t, ok, "the host keeps no session")
-		})
-	}
+	require.ErrorIs(t, err, tool.ErrUnknownTool)
+	assert.ErrorIs(t, err, host.ErrInvalid)
+	_, ok := f.h.Get("s1")
+	assert.False(t, ok, "the host keeps no session")
 }
 
 func TestUpdateFailsOnANameOutsideTheToolList(t *testing.T) {

@@ -1,4 +1,4 @@
-package fs
+package def
 
 import (
 	"context"
@@ -7,86 +7,81 @@ import (
 	"io/fs"
 	"path"
 	"strings"
-
-	"github.com/sonnes/gopi/pkg/def"
 )
 
 // skillFile is the file that defines a skill in its folder.
 const skillFile = "SKILL.md"
 
-// forkContext is the value of the "context" key that runs a skill in a
-// subagent.
-const forkContext = "fork"
-
 // descriptionSep divides the description from when_to_use in
-// [def.Skill.Description].
+// [Skill.Description].
 const descriptionSep = "\n\n"
 
 var errNoDescription = errors.New("the skill has no description and no body")
 
-// readSkills reads one skill from each folder in dir that holds a
-// SKILL.md file, in name order:
+// readSkills reads one skill from each folder in the skills folder
+// that holds a SKILL.md file, in name order:
 //
-//	dir/<name>/SKILL.md  one skill; the other files of <name> are its support files
+//	skills/<name>/SKILL.md  one skill; the other files of <name> are its support files
 //
 // It looks one level deep only, as Claude Code does. A folder with no
 // SKILL.md is not a skill. The name of a skill is the name of its
-// folder, so two skills of one dir never have the same name. If the
+// folder, so two skills of one folder never have the same name. If the
 // frontmatter gives another name, the skill keeps it in Extra["name"].
-// readSkills skips a malformed file.
-func readSkills(ctx context.Context, fsys fs.FS, dir string) ([]def.Skill, error) {
-	entries, err := readDir(fsys, dir)
+// A file that does not parse goes to set.Errors.
+func (s fsSource) readSkills(ctx context.Context, set *Set) error {
+	entries, err := s.readDir(skillsDir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	var out []def.Skill
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
 		if !e.IsDir() {
 			continue
 		}
 
-		folder := path.Join(dir, e.Name())
+		folder := path.Join(skillsDir, e.Name())
 		name := path.Join(folder, skillFile)
-		data, err := fs.ReadFile(fsys, name)
+		data, err := fs.ReadFile(s.fsys, name)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("fs: read %s: %w", name, err)
+			return fmt.Errorf("def: read %s: %w", s.path(name), err)
 		}
 
-		s, err := parseSkill(e.Name(), data)
+		skill, err := parseSkill(e.Name(), data)
 		if err != nil {
+			set.Errors = append(set.Errors, &FileError{Path: s.path(name), Err: err})
 			continue
 		}
 
-		files, err := fs.Sub(fsys, folder)
+		files, err := fs.Sub(s.fsys, folder)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		s.Files = files
-		s.Path = name
-		out = append(out, s)
+		skill.Files = files
+		skill.Scope = s.scope
+		skill.Path = s.path(name)
+		set.Skills = append(set.Skills, skill)
 	}
-	return out, nil
+	return nil
 }
 
 // parseSkill reads a SKILL.md file in the folder name. A skill needs a
 // description, because the model picks a skill by its description.
-func parseSkill(name string, data []byte) (def.Skill, error) {
+func parseSkill(name string, data []byte) (Skill, error) {
 	f, body, err := parseFile(data)
 	if err != nil {
-		return def.Skill{}, err
+		return Skill{}, err
 	}
 
 	rawName := f["name"]
 	fileName, err := f.text("name")
 	if err != nil {
-		return def.Skill{}, err
+		return Skill{}, err
 	}
 	isOtherName := fileName != "" && fileName != name
 	if isOtherName {
@@ -95,61 +90,45 @@ func parseSkill(name string, data []byte) (def.Skill, error) {
 
 	description, err := f.text("description")
 	if err != nil {
-		return def.Skill{}, err
+		return Skill{}, err
 	}
 	if description == "" {
 		description = firstLine(body)
 	}
 	whenToUse, err := f.text("when_to_use")
 	if err != nil {
-		return def.Skill{}, err
+		return Skill{}, err
 	}
 	description = joinNonEmpty(description, whenToUse)
 	if description == "" {
-		return def.Skill{}, errNoDescription
+		return Skill{}, errNoDescription
 	}
 
 	allowed, _, err := f.list("allowed-tools")
 	if err != nil {
-		return def.Skill{}, err
+		return Skill{}, err
 	}
 	if len(allowed) == 0 {
 		allowed = nil
 	}
 	model, err := f.text("model")
 	if err != nil {
-		return def.Skill{}, err
+		return Skill{}, err
 	}
-	agent, err := f.text("agent")
+	disableModel, err := f.flag("disable-model-invocation")
 	if err != nil {
-		return def.Skill{}, err
+		return Skill{}, err
 	}
-	noModelCall := f.flag("disable-model-invocation")
-	fork := isFork(f)
 
-	return def.Skill{
-		Name:         name,
-		Description:  description,
-		Body:         body,
-		AllowedTools: allowed,
-		Model:        model,
-		NoModelCall:  noModelCall,
-		Fork:         fork,
-		Agent:        agent,
-		Extra:        f.meta(),
+	return Skill{
+		Name:                   name,
+		Description:            description,
+		Body:                   body,
+		AllowedTools:           allowed,
+		Model:                  model,
+		DisableModelInvocation: disableModel,
+		Extra:                  f.meta(),
 	}, nil
-}
-
-// isFork reports whether the frontmatter says "context: fork". If it
-// does, isFork removes the key. Another value of "context" stays in the
-// frontmatter, so it reaches Extra.
-func isFork(f fields) bool {
-	v, ok := f["context"].(string)
-	if !ok || strings.TrimSpace(v) != forkContext {
-		return false
-	}
-	delete(f, "context")
-	return true
 }
 
 // firstLine returns the first line of body that is not empty, without
@@ -182,15 +161,15 @@ func joinNonEmpty(parts ...string) string {
 	return strings.Join(kept, descriptionSep)
 }
 
-// readDir reads the entries of dir in name order. A dir that does not
-// exist has no entries.
-func readDir(fsys fs.FS, dir string) ([]fs.DirEntry, error) {
-	entries, err := fs.ReadDir(fsys, dir)
+// readDir reads the entries of dir in fsys, in name order. A dir that
+// does not exist has no entries.
+func (s fsSource) readDir(dir string) ([]fs.DirEntry, error) {
+	entries, err := fs.ReadDir(s.fsys, dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("fs: read %s: %w", dir, err)
+		return nil, fmt.Errorf("def: read %s: %w", s.path(dir), err)
 	}
 	return entries, nil
 }

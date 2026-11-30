@@ -11,13 +11,11 @@ const slashPrefix = "/"
 
 // Slash reports whether text calls a skill of s, such as
 // "/deploy now". A text calls a skill if it starts with "/", then the
-// name or the qualified name of a skill, then a space or the end. A
-// name has only ASCII letters, digits, and the characters "_:.-".
+// name of a skill, then a space or the end. A name has only ASCII
+// letters, digits, and the characters "_:.-".
 //
-// Slash returns the name that the model sees for the skill, and the
-// text after the name, with its space. A driver writes the name that
-// the model sees, because the CLI knows the skill by that name. A user
-// can then type the qualified name of each skill.
+// Slash returns the name of the skill and the text after the name, with
+// its space.
 func (s Set) Slash(text string) (name, rest string, ok bool) {
 	after, found := strings.CutPrefix(text, slashPrefix)
 	if !found {
@@ -27,18 +25,17 @@ func (s Set) Slash(text string) (name, rest string, ok bool) {
 	if end == -1 {
 		end = len(after)
 	}
-	typed, rest := after[:end], after[end:]
-	if typed == "" {
+	name, rest = after[:end], after[end:]
+	if name == "" {
 		return "", "", false
 	}
 	if next, _ := utf8.DecodeRuneInString(rest); rest != "" && !unicode.IsSpace(next) {
 		return "", "", false
 	}
-	i := s.skillIndex(typed)
-	if i < 0 {
+	if _, ok := s.Skill(name); !ok {
 		return "", "", false
 	}
-	return s.SkillNames()[i], rest, true
+	return name, rest, true
 }
 
 // slashNameRune reports whether r can be in the name of a call of a

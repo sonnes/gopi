@@ -81,14 +81,14 @@ store, err := storefs.Sessions(filepath.Join(home, ".gopi"))
 if err != nil {
 	log.Fatal(err)
 }
-md := storefs.InstructionFiles("CLAUDE.md", "AGENTS.md")
+md := def.InstructionFiles("CLAUDE.md", "AGENTS.md")
 
 h := harness.New(
 	harness.Catalog(cat),
 	harness.Defs(def.Layers(
-		storefs.Dir(filepath.Join(home, ".claude"), md),
-		storefs.Dir(filepath.Join(repo, ".claude"), md),
-		storefs.Dir(repo, md),
+		def.Dir("user", filepath.Join(home, ".claude"), md),
+		def.Dir("project", filepath.Join(repo, ".claude"), md),
+		def.Dir("project", repo, md),
 	)),
 	harness.Toolset(harness.Tools(deploy)),
 	harness.Allow("bash(go test *)"),
@@ -142,6 +142,7 @@ A host runs the lifecycle of each session. It starts the agent, runs one message
 h, err := host.Open(ctx, cat,
 	host.Store(store),
 	host.Tools(harness.Coding()...),
+	host.Defs(def.Dir("project", "repos/site/.agents")),
 )
 if err != nil {
 	log.Fatal(err)
@@ -156,9 +157,8 @@ if err != nil {
 	log.Fatal(err)
 }
 notes, err := h.Create(ctx, host.Config{
-	Model:   "codex/gpt-6-astra",
-	Dir:     "repos/site",
-	DefDirs: []string{"repos/site/.agents"},
+	Model: "codex/gpt-6-astra",
+	Dir:   "repos/site",
 })
 if err != nil {
 	log.Fatal(err)

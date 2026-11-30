@@ -68,6 +68,7 @@ One page for each abstraction in gopi. A page holds the design rules of the abst
 | Concept                          | Description                                                                                                  |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | [Definition](def/definition.md)  | How an agent, a skill, and an instruction text reach an agent from any store through one source interface. |
+| [Agent File](def/agent-file.md)  | How each driver applies an agent file and the preloaded skills to the config of an agent, with one set of rules for a main agent and a subagent. |
 
 ## harness
 

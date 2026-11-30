@@ -36,3 +36,35 @@ func (e Extra) Read[T any](key string) (v T, ok bool, err error) {
 	}
 	return v, true, nil
 }
+
+// clone returns a deep copy of e. The values of a reader are scalars,
+// lists, and maps, so a copy of each list and map gives a copy that
+// shares nothing with e.
+func (e Extra) clone() Extra {
+	if e == nil {
+		return nil
+	}
+	out := make(Extra, len(e))
+	for k, v := range e {
+		out[k] = cloneValue(v)
+	}
+	return out
+}
+
+// cloneValue returns a deep copy of v, a value of [Extra].
+func cloneValue(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		return map[string]any(Extra(v).clone())
+	case Extra:
+		return v.clone()
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = cloneValue(item)
+		}
+		return out
+	default:
+		return v
+	}
+}

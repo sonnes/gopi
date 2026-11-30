@@ -84,9 +84,9 @@ func CodingAgent(
 	h := harness.New(
 		harness.Catalog(cat),
 		harness.Defs(def.Layers(
-			storefs.Dir(filepath.Join(home, ".agents")),
-			storefs.Dir(filepath.Join(repo, ".agents")),
-			storefs.Dir(repo),
+			def.Dir("user", filepath.Join(home, ".agents")),
+			def.Dir("project", filepath.Join(repo, ".agents")),
+			def.Dir("project", repo),
 		)),
 		harness.Toolset(harness.Tools(deploy)),
 		harness.Allow("bash(go test *)"),

@@ -30,11 +30,10 @@ flowchart LR
 - A session is a resource with an ID, and a caller holds no handle. The host knows each session of the store, also one with no agent, so a read never asks if one runs.
 - If a config has no ID, the host makes one with the function of `IDs`, or a UUIDv4 without it. A caller with its own form of ID gives its function, so its records and its sessions have one form.
 - The user events and the names of the session status come from [Claude Managed Agents](https://web.archive.org/web/20261017131318/https://platform.claude.com/docs/en/managed-agents/events-and-streaming).
-- `Create` and `Update` run one check of the session config: the effort, the mode, the rules, and the tool names. A bad config then fails the call with `ErrInvalid`, and not the next start of the agent.
-- `Create` keeps the session config, and each start of the agent reads it, so a session keeps its agent, its model, and its folder after a restart. The cost: an edit of an agent file, other than its prompt, reaches only a new session.
-- The session config holds no prompt. Before each run, the host reads the prompt of the agent file, and the driver sends only the [sections](../agent/section.md) that changed. A prompt depends on a state that changes during a session, so a stored copy goes stale.
-- The host owns the rules to use a skill, in the section `skill-rules` after the prompt of the agent file. Each driver gets the section, so a session of Claude Code or Codex gets the same rules as a session of the harness. The section holds no list, because each driver lists the skills itself. Without the rules, a model skips a skill for a job that it knows how to do.
-- A session gets `skill-rules` only if it keeps the skill tool after its tool names and its Deny rules, and the model can call one of its skills. These are the conditions of the skill list of the harness, so the prompt never gives rules for a missing tool. The host reads the skills once at the start of the agent, so a model call reads no skill folder.
+- `Create`, `Update`, and `Call` build the agent config with one function, which runs one check of the session config: the model, the effort, the mode, the rules, and the tool names. A bad config then fails the call with `ErrInvalid`, and not the next start of the agent.
+- The host passes `Defs`, the agent name, and the preloaded skills to the driver, and never loads the definitions. Each driver applies the [agent file](../def/agent-file.md) at each start. The model is required, because it picks the driver before the start.
+- `Create` keeps the session config, and each start of the agent reads it, so a session keeps its agent, its model, and its folder after a restart.
+- The session config holds no prompt. The driver calls the function of `Sections` before each run, and sends only the [sections](../agent/section.md) that changed. A prompt depends on a state that changes during a session, so a stored copy goes stale.
 - `Open` makes each session that ran or waited idle, with the stop reason `restarted`, because no agent outlives a restart.
 - A run or a start that fails with `agent.ErrNoConversation` ends with the stop reason `lost`. The CLI lost its conversation, and the next run starts with an empty context. A caller can then give the next run the context again, for example with a summary. After `lost`, the host starts no held message and no wake, because the conversation is gone. `TakeHeld` gives the held messages back, so the caller can send them to a new session.
 - `Release` stops the agent of an idle session, and `IdleTimeout` does it after an idle time. The agent of a CLI then frees its process, and the next message starts the agent again from the session config. An agent that ran to `Close` lost, because each idle session then kept a CLI process alive. A session that runs a child in the background keeps its agent. A session with an open background task, such as a build or a wakeup of the Claude Code agent, keeps its agent until the task ends or `HoldLimit` passes, 4 hours by default. A release that ignored the tasks lost, because the close of the CLI stopped each build and each wakeup in the middle. `EndBackground` stops the agent of an idle session that has open work, for the stop of a person.
@@ -60,9 +59,8 @@ flowchart LR
 | Task                                                | File                    |
 | --------------------------------------------------- | ----------------------- |
 | Create, read, or list a session                     | `pkg/host/host.go`      |
-| Change the check of a session config                | `pkg/host/host.go`      |
+| Change the check of a session config, or the agent config | `pkg/host/host.go` |
 | Change the session status, or the recovery at Open  | `pkg/host/status.go`    |
-| Change how an agent file fills a session config     | `pkg/host/agentfile.go` |
 | Change how the agent of a session starts or stops   | `pkg/host/session.go`   |
 | Change how a message steers, waits, or runs         | `pkg/host/run.go`       |
 | Change the cache state of a session                 | `pkg/host/cache.go`     |

@@ -49,16 +49,16 @@ The runner of `Start` is an `*agent.Agent`, so you read its events and its log a
 
 ## Definitions
 
-`Defs` takes one source of definitions. `storefs.Dir` reads the `agents/`, `skills/`, and `AGENTS.md` of one folder, and `def.Layers` merges the folders, lowest first:
+`Defs` takes one source of definitions. `def.Dir` reads the `agents/`, `skills/`, and `AGENTS.md` of one folder, and `def.Layers` merges the folders, lowest first:
 
 ```go
 harness.Defs(def.Layers(
-	storefs.Dir(filepath.Join(home, ".claude")),
-	storefs.Dir(dir),
+	def.Dir("user", filepath.Join(home, ".claude")),
+	def.Dir("project", dir),
 )),
 ```
 
-Without `Defs`, the harness reads no file. If two folders have a skill or a subagent with one name, the later folder wins. `storefs.FS` reads the same layout from an `fs.FS`, such as an `embed.FS`. The `Defs` of the config go after the `Defs` of the harness.
+Without `Defs`, the harness reads no file. If two folders have a skill or a subagent with one name, the later folder wins. `def.FS` reads the same layout from an `fs.FS`, such as an `embed.FS`. The first argument of `def.Dir` and `def.FS` is the scope that each definition of the folder gets. A file that does not parse goes in `Set.Errors`, and the other files still load. The `Defs` of the config go after the `Defs` of the harness.
 
 ## Skills and Subagents
 

@@ -115,14 +115,15 @@
 // gives the skills to the CLI with skills/extraRoots/set, and each
 // agent as a role in the config of the thread. A CLI with no
 // skills/extraRoots/set fails with [errors.ErrUnsupported]. A role has
-// no key for the Tools, the Disallowed, or the MaxTurns of an agent, so
-// a role runs with each tool of the session. The Mode of an agent file
-// has no effect, because Codex 0.163 runs a role with the sandbox of
-// the session. The CLI lists each skill and loads its body, so the
-// agent adds no text for Skills. If the first text of a turn is a slash
+// no key for the Tools, the DisallowedTools, or the MaxTurns of an
+// agent, so a role runs with each tool of the session. The
+// PermissionMode of an agent file has no effect, because Codex 0.163
+// runs a role with the sandbox of the session. The agent applies the agent file of Agent and
+// the skills of Skills with the rules of
+// docs/concepts/def/agent-file.md: their text goes in the sections. If the first text of a turn is a slash
 // call of a skill, the agent writes "$" for "/", because Codex loads a
-// skill from a mention. A name of Skills that no skill has fails
-// [Durable]. A skill name or an agent name with a slash fails the
+// skill from a mention. A name of Agent or Skills that Defs does not
+// have fails [Durable]. A skill name or an agent name with a slash fails the
 // start of the CLI, because the name is a file name. The agent does not
 // read the instructions of Defs. The CLI also keeps the skills and the
 // agents of its own folders.

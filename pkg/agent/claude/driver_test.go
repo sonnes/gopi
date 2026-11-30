@@ -18,7 +18,6 @@ import (
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/session"
-	storefs "github.com/sonnes/gopi/pkg/store/fs"
 	"github.com/sonnes/gopi/pkg/tool"
 )
 
@@ -103,7 +102,7 @@ Answer.
 		SessionID: "s1",
 		Store:     session.NewMemoryStore(),
 		Spec:      "claude-code/claude-opus-5-5",
-		Defs:      def.Layers(storefs.Dir(low), storefs.Dir(high)),
+		Defs:      def.Layers(def.Dir("project", low), def.Dir("project", high)),
 	})
 	require.NoError(t, err)
 	a, ok := r.(*claude.Agent)
@@ -117,7 +116,7 @@ Answer.
 	assert.NotContains(t, args, "--agents", "the folder holds the agents")
 	assert.NotContains(t, args, "--agent", "the host gives the prompt of the agent of the session")
 
-	written, err := storefs.Dir(filepath.Join(root, "s1", ".claude")).Load(context.Background())
+	written, err := def.Dir("project", filepath.Join(root, "s1", ".claude")).Load(context.Background())
 	require.NoError(t, err)
 	byName := make(map[string]def.Agent, len(written.Agents))
 	for _, agent := range written.Agents {
@@ -175,7 +174,7 @@ func TestDriverWritesNoEffortForOff(t *testing.T) {
 	r, err := claude.Driver().Start(context.Background(), agent.Config{
 		SessionID: "s1",
 		Store:     session.NewMemoryStore(),
-		Defs:      storefs.Dir(dir),
+		Defs:      def.Dir("project", dir),
 	})
 	require.NoError(t, err)
 	a, ok := r.(*claude.Agent)
@@ -193,6 +192,7 @@ func TestDriverWritesNoEffortForOff(t *testing.T) {
 func TestDriverConformance(t *testing.T) {
 	drivertest.Run(t, drivertest.Suite{
 		Driver:          claude.Driver(),
+		NoCLI:           claude.Driver(claude.Binary(filepath.Join(t.TempDir(), "claude"))),
 		UnsupportedHook: callHook{},
 		SkillDir:        filepath.Join(".claude", "skills"),
 		WriteDefs: func(t *testing.T, r agent.Runner) {
@@ -210,7 +210,7 @@ func TestDriverGivesTheDefsToTheCLI(t *testing.T) {
 	r, err := claude.Driver().Start(context.Background(), agent.Config{
 		SessionID: "s1",
 		Store:     session.NewMemoryStore(),
-		Defs:      storefs.Dir(defsDir(t)),
+		Defs:      def.Dir("project", defsDir(t)),
 	})
 	require.NoError(t, err)
 	a, ok := r.(*claude.Agent)

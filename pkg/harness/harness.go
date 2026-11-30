@@ -64,7 +64,10 @@ type Harness struct {
 
 // New returns a harness with opts.
 func New(opts ...Option) *Harness {
-	h := &Harness{mem: session.NewMemoryStore()}
+	h := &Harness{
+		mem:  session.NewMemoryStore(),
+		defs: def.Set{},
+	}
 	for _, opt := range opts {
 		opt(h)
 	}
@@ -165,12 +168,13 @@ func (h *Harness) unsaved(ctx context.Context, closeMCP func() error) (*agent.Ag
 //     AddDirs. A sandbox of [Sandbox] ignores them.
 //   - The harness loads the Defs of c after the source of [Defs], so a
 //     definition of c wins for a name.
-//   - The body of each skill of Skills goes in the base text of the
-//     prompt, after the text of [System], as a subagent does with the
-//     skills of its file. A name is the name of a skill in the skill
-//     list, or its qualified name. If no skill has a name, Start fails.
+//   - Agent and Skills follow the rules of
+//     docs/concepts/def/agent-file.md. The prompt of the agent file and
+//     the body of each preloaded skill are sections after the sections
+//     of the prompt builder. The maxTurns key of the file limits each
+//     run. A name that the definitions do not have fails Start.
 //   - The agent calls Sections before each model call, and puts the
-//     sections after the sections of the prompt builder. A subagent does
+//     sections after the sections of the agent file. A subagent does
 //     not get them, because the file of the subagent is its prompt. If
 //     a name repeats, the run fails.
 //   - Mode decides each tool call that no rule matches. Without Mode,

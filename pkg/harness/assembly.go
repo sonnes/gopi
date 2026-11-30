@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/agent/compact"
 	"github.com/sonnes/gopi/pkg/ai"
+	"github.com/sonnes/gopi/pkg/catalog"
 	"github.com/sonnes/gopi/pkg/def"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/sandbox"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
@@ -24,8 +27,8 @@ type Assembly struct {
 	Spec string
 	// Model is the model that Spec resolves to.
 	Model ai.Model
-	// System is the base text that [System] set, with the body of each
-	// skill of the Skills of the config.
+	// System is the base text that [System] set. A subagent has none,
+	// because its file is its prompt.
 	System string
 	// Instructions holds the instruction texts of the source of [Defs],
 	// then of the Defs of the config, in order.
@@ -35,8 +38,7 @@ type Assembly struct {
 	// deferred tool is not in the list, because the model cannot call it
 	// until the search of the agent loads it.
 	Tools []ai.ToolInfo
-	// Skills holds the skills of the sources, merged by qualified name.
-	// [Assembly.SkillName] gives the name that the model sees.
+	// Skills holds the skills of the sources, merged by name.
 	Skills []def.Skill
 	// Agents holds the subagents, merged by name. A child assembly has
 	// none, so a subagent cannot start a subagent.
@@ -48,10 +50,10 @@ type Assembly struct {
 	h *Harness
 	// sessionID is the ID of the session, or "" for an unsaved agent.
 	sessionID string
+	// plan is the config of the call with the agent file applied.
+	plan resolve.Plan
 	// defs holds the merged definitions.
 	defs def.Set
-	// names holds the name that the model sees for each skill.
-	names []string
 	// tools are the tools that go to the agent, deferred or not.
 	tools []tool.Tool
 	// askApprover reports that the ask_user_question tool of the
@@ -63,41 +65,10 @@ type Assembly struct {
 	box sandbox.Sandbox
 }
 
-// SkillName returns the name that the model gives for skill i. It is
-// the bare name of the skill if no later skill has the same bare name.
-// Else it is the qualified name, such as "apps/web:deploy".
-func (a *Assembly) SkillName(i int) string {
-	return a.names[i]
-}
-
-// skill returns the skill that has the name or the qualified name, and
-// reports whether it exists.
+// skill returns the skill that has the name, and reports whether it
+// exists.
 func (a *Assembly) skill(name string) (def.Skill, bool) {
 	return a.defs.Skill(name)
-}
-
-// withSkills returns text with the body of each named skill after it.
-// If no skill has a name, it returns an error.
-func (a *Assembly) withSkills(text string, names []string) (string, error) {
-	parts := []string{text}
-	for _, name := range names {
-		s, ok := a.skill(name)
-		if !ok {
-			return "", fmt.Errorf("harness: preload the skill %q: no skill has this name", name)
-		}
-		parts = append(parts, skillText(name, s))
-	}
-	return joinText(parts...), nil
-}
-
-// skillText is the text of a preloaded skill in the prompt.
-func skillText(name string, s def.Skill) string {
-	return skillHeading(name) + s.Body
-}
-
-// skillHeading is the heading of the body of the skill name in a text.
-func skillHeading(name string) string {
-	return "## Skill: " + name + "\n\n"
 }
 
 // agentTool reports if the agent tool binds to the assembly.
@@ -127,10 +98,16 @@ func (h *Harness) assemble(ctx context.Context, id string) (*Assembly, error) {
 	if err != nil {
 		return nil, err
 	}
-	set, err := def.Layers(h.defs, h.cfg.Defs).Load(ctx)
+	read, err := h.readTools(ctx)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := h.plan(ctx, read)
 	if err != nil {
 		return nil, fmt.Errorf("harness: %w", err)
 	}
+	h.cfg = plan.Config
+	set := plan.Defs
 	// A subagent gets no agents of its parent.
 	if h.child != nil {
 		set.Agents = nil
@@ -146,18 +123,10 @@ func (h *Harness) assemble(ctx context.Context, id string) (*Assembly, error) {
 		Dir:          dir,
 		h:            h,
 		sessionID:    id,
+		plan:         plan,
 		defs:         set,
-		names:        set.SkillNames(),
 	}
-	if h.child == nil {
-		// A subagent preloads the skills of its file, in childSystem,
-		// and not the skills of its parent.
-		asm.System, err = asm.withSkills(asm.System, h.cfg.Skills)
-		if err != nil {
-			return nil, err
-		}
-	}
-	asm.tools, err = asm.readTools(ctx)
+	asm.tools, err = asm.pickTools(read)
 	if err != nil {
 		return nil, err
 	}
@@ -171,6 +140,43 @@ func (h *Harness) assemble(ctx context.Context, id string) (*Assembly, error) {
 	}
 	return asm, nil
 }
+
+// plan returns the plan of the call. read are the tools of the call
+// before the pick. A subagent has the plan that the agent tool made.
+func (h *Harness) plan(ctx context.Context, read []tool.Tool) (resolve.Plan, error) {
+	if h.child != nil {
+		p := h.child.plan
+		p.Config = h.cfg
+		return p, nil
+	}
+	cfg := h.cfg
+	cfg.Defs = h.defs
+	if h.cfg.Defs != nil {
+		cfg.Defs = def.Layers(h.defs, h.cfg.Defs)
+	}
+	rt := planRuntime{
+		cat:       h.cat,
+		skillTool: slices.ContainsFunc(read, func(t tool.Tool) bool { return t.Info().Name == tool.Skill }),
+	}
+	return resolve.Agent(ctx, cfg, rt)
+}
+
+// planRuntime is the [resolve.Runtime] of the harness.
+type planRuntime struct {
+	cat       *catalog.Catalog
+	skillTool bool
+}
+
+// CanRun reports whether the catalog can resolve the model. A model
+// that two providers serve is not unknown, so the start of the
+// subagent fails on it, and the subagent does not run on a model that
+// its file did not name.
+func (r planRuntime) CanRun(model string) bool {
+	_, err := r.cat.Model(model)
+	return !errors.Is(err, catalog.ErrUnknownModel)
+}
+
+func (r planRuntime) SkillTool() bool { return r.skillTool }
 
 // model returns the model of the spec of h in its catalog.
 func (h *Harness) model() (ai.Model, error) {
@@ -196,32 +202,39 @@ func (h *Harness) workDir() (string, error) {
 	return filepath.Abs(h.cfg.Dir)
 }
 
-// readTools returns the tools of the assembly: the tools of each reader
-// of [Toolset] in order, the Tools of the config, and the MCP tools,
-// each bound to the assembly. In a child assembly, it keeps only the
-// tools of the subagent. With the ToolNames of the config, it keeps
-// only the named tools.
-//
-// It picks the tools by name before it binds them. A name of the list
-// then passes ToolNames also when its tool binds to nothing, such as
-// the skill tool in a folder with no skill, and a tool that ToolNames
-// leaves out makes no sandbox.
-func (a *Assembly) readTools(ctx context.Context) ([]tool.Tool, error) {
+// readTools returns the tools of each reader of [Toolset] in order,
+// the Tools of the config, and the MCP tools.
+func (h *Harness) readTools(ctx context.Context) ([]tool.Tool, error) {
 	var read []tool.Tool
-	for i, r := range a.h.tools {
+	for i, r := range h.tools {
 		tools, err := r.ReadTools(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("harness: tools reader %d (%T): %w", i, r, err)
 		}
 		read = append(read, tools...)
 	}
-	read = append(read, a.h.cfg.Tools...)
-	read = append(read, a.h.mcpTools...)
-	read, err := a.pick(read)
+	read = append(read, h.cfg.Tools...)
+	read = append(read, h.mcpTools...)
+	return read, nil
+}
+
+// pickTools returns the tools of read that the ToolNames of the config
+// keep, without each tool that a Deny rule with no content names, each
+// bound to the assembly. A name of ToolNames that names no tool fails
+// with [tool.ErrUnknownTool], so a typo does not remove a tool
+// silently.
+//
+// It picks the tools by name before it binds them. A name of the list
+// then passes ToolNames also when its tool binds to nothing, such as
+// the skill tool in a folder with no skill, and a tool that ToolNames
+// leaves out makes no sandbox.
+func (a *Assembly) pickTools(read []tool.Tool) ([]tool.Tool, error) {
+	kept, err := tool.Select(read, a.h.cfg.ToolNames)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("harness: %w", err)
 	}
-	out, err := a.bindTools(read)
+	kept = withoutDenied(kept, a.h.cfg.Deny)
+	out, err := a.bindTools(kept)
 	if err != nil {
 		return nil, err
 	}
@@ -231,46 +244,14 @@ func (a *Assembly) readTools(ctx context.Context) ([]tool.Tool, error) {
 	return out, nil
 }
 
-// pick returns the tools of tools that the ToolNames of the config
-// keeps, without each tool that a Deny rule with no content names, and
-// in a child assembly the tools of the subagent. A name of ToolNames or
-// of the file of the subagent that names no tool fails with
-// [tool.ErrUnknownTool], so a typo does not remove a tool silently. A
-// child narrows the names of ToolNames with no check: the start of its
-// parent checked them, and the file of the subagent removes some of
-// them, such as the agent tool.
-func (a *Assembly) pick(tools []tool.Tool) ([]tool.Tool, error) {
-	only := a.h.cfg.ToolNames
-	if c := a.h.child; c != nil {
-		if _, err := tool.Select(tools, c.sub.Tools); err != nil {
-			return nil, fmt.Errorf("harness: subagent %q: %w", c.sub.Name, err)
-		}
-		tools = keepTools(tools, c.sub)
-		if only != nil {
-			tools = keepTools(tools, def.Agent{Tools: only})
-		}
-		return withoutDenied(tools, a.h.cfg.Deny), nil
-	}
-	if only != nil {
-		kept, err := tool.Select(tools, only)
-		if err != nil {
-			return nil, fmt.Errorf("harness: %w", err)
-		}
-		tools = kept
-	}
-	return withoutDenied(tools, a.h.cfg.Deny), nil
-}
-
 // withoutDenied returns the tools without each tool that a deny rule
 // with no content names, as Claude Code removes it. A rule with
 // content, such as "bash(git push *)", keeps the tool, and the policy
 // denies the calls that the rule matches.
 func withoutDenied(tools []tool.Tool, rules []string) []tool.Tool {
-	whole := tool.WholeTools(rules)
-	if len(whole) == 0 {
-		return tools
-	}
-	return keepTools(tools, def.Agent{Disallowed: whole})
+	return slices.DeleteFunc(slices.Clone(tools), func(t tool.Tool) bool {
+		return resolve.Removed(rules, t.Info().Name)
+	})
 }
 
 // uniqueNames returns an error if two tools have one name. The
@@ -293,7 +274,8 @@ func uniqueNames(tools []tool.Tool) error {
 // the options of the config, then the prompt and the tools. The agent
 // builds the prompt before each model call, through [agent.System]: the
 // section of [Assembly.System], the sections of the prompt builder,
-// then the sections of the config.
+// the sections of the agent file and of the preloaded skills, then the
+// sections of the config.
 func (a *Assembly) prepare() (ai.LanguageModel, []agent.Option, error) {
 	lm, err := a.h.cat.LanguageModel(a.Spec)
 	if err != nil {
@@ -330,8 +312,8 @@ func (a *Assembly) prepare() (ai.LanguageModel, []agent.Option, error) {
 		// The first option, so [AgentDefaults] can replace it.
 		agent.Compaction(compact.Summarize()),
 	}
-	if a.h.child != nil && a.h.child.sub.MaxTurns > 0 {
-		opts = append(opts, agent.Hooks(agent.MaxTurns(a.h.child.sub.MaxTurns)))
+	if a.plan.MaxTurns > 0 {
+		opts = append(opts, agent.Hooks(agent.MaxTurns(a.plan.MaxTurns)))
 	}
 	// Only a user writes the input of a parent. A subagent gets the
 	// text of the model, and the model cannot load a skill this way.

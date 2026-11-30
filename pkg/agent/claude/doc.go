@@ -99,9 +99,11 @@
 //     folder for each session in the folder gopi-defs of [os.TempDir]. It gives the folder to the
 //     CLI with --add-dir at each start of the CLI, so an edit reaches
 //     the next process, and it removes the folder at Close. A process
-//     that dies leaves its folder until the next start. The CLI lists
-//     each skill and loads its body, so the agent adds no text for
-//     Skills. A name of Skills that no skill has fails [Durable]. A
+//     that dies leaves its folder until the next start. The agent
+//     applies the agent file of Agent and the skills of Skills with
+//     the rules of docs/concepts/def/agent-file.md: their text goes in
+//     the sections. A name of Agent or Skills that Defs does not have
+//     fails [Durable]. A
 //     skill name or an agent name with a slash fails the start of the
 //     CLI, because the name is a file name. The agent does not read the
 //     instructions of Defs. The CLI also keeps the skills and the agents

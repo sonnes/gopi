@@ -16,9 +16,10 @@ import (
 // is not in [Host.List] or [Host.Events], and it stops before Call
 // returns. Give the instructions of the call in m.
 //
-// Call reads Model, Effort, Mode, Dir, AddDirs, ToolNames, and Deny of
-// config. It does not read the other fields. Nobody can answer a tool
-// call that asks for an approval, so the agent gets a denial.
+// Call starts the agent of config as a session does, with the
+// definitions of [Defs], but with no sections of [Sections] and no
+// rules hook. Nobody can answer a tool call that asks for an approval,
+// so the agent gets a denial.
 //
 // A config that [Host.Create] refuses fails with [ErrInvalid]. If ctx
 // ends, the run stops, and Call returns the error of ctx. Close
@@ -32,27 +33,14 @@ func (h *Host) Call(ctx context.Context, config Config, m Message) (ai.Message, 
 	}
 	defer done()
 
-	if _, err := h.check(config, false); err != nil {
-		return ai.Message{}, fmt.Errorf("host: call: %w", err)
-	}
-	d, model, err := h.cat.Driver(config.Model)
+	d, c, err := h.agentConfig(config)
 	if err != nil {
 		return ai.Message{}, fmt.Errorf("host: call: %w", err)
 	}
-	runner, err := d.Start(ctx, agent.Config{
-		SessionID: h.newID(),
-		Store:     session.Discard{},
-		Spec:      config.Model,
-		Model:     model,
-		Effort:    config.Effort,
-		Mode:      config.Mode,
-		Dir:       config.Dir,
-		AddDirs:   config.AddDirs,
-		ToolNames: config.ToolNames,
-		Deny:      config.Deny,
-		Tools:     h.tools,
-		Approve:   deny,
-	})
+	c.SessionID = h.newID()
+	c.Store = session.Discard{}
+	c.Approve = deny
+	runner, err := d.Start(ctx, c)
 	if err != nil {
 		return ai.Message{}, fmt.Errorf("host: call: %w", err)
 	}

@@ -1,4 +1,4 @@
-package fs
+package def
 
 import (
 	"bytes"
@@ -157,39 +157,51 @@ func scalar(key string, v any) (string, error) {
 }
 
 // flag removes key and returns its value as a boolean. It accepts true,
-// false, and the strings "true" and "false" in any case. Any other
-// value gives false, as in Claude Code.
-func (f fields) flag(key string) bool {
+// false, and the strings "true" and "false" in any case. A missing key
+// or a key with no value gives false. Any other value is an error.
+func (f fields) flag(key string) (bool, error) {
 	v := f[key]
 	delete(f, key)
 	switch v := v.(type) {
+	case nil:
+		return false, nil
 	case bool:
-		return v
+		return v, nil
 	case string:
-		return strings.EqualFold(strings.TrimSpace(v), "true")
-	default:
-		return false
+		text := strings.TrimSpace(v)
+		switch {
+		case strings.EqualFold(text, "true"):
+			return true, nil
+		case strings.EqualFold(text, "false"):
+			return false, nil
+		}
 	}
+	return false, fmt.Errorf("the value of %q is not true or false", key)
 }
 
-// count removes key and returns its value as a positive integer. It
-// accepts a number or a string of digits. Any other value gives 0.
-func (f fields) count(key string) int {
+// count removes key and returns its value as an integer that is 0 or
+// more. It accepts a number or a string of digits. A missing key or a
+// key with no value gives 0. Any other value is an error.
+func (f fields) count(key string) (int, error) {
 	v := f[key]
 	delete(f, key)
 
-	var n int
+	n := -1
 	switch v := v.(type) {
+	case nil:
+		return 0, nil
 	case int:
 		n = v
 	case string:
 		parsed, err := strconv.Atoi(strings.TrimSpace(v))
-		if err != nil {
-			return 0
+		if err == nil {
+			n = parsed
 		}
-		n = parsed
 	}
-	return max(n, 0)
+	if n < 0 {
+		return 0, fmt.Errorf("the value of %q is not a number of 0 or more", key)
+	}
+	return n, nil
 }
 
 // list removes key and returns its value as a list of tools or names.

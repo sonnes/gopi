@@ -1,4 +1,4 @@
-package fs_test
+package def_test
 
 import (
 	"context"
@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sonnes/gopi/pkg/def"
-	storefs "github.com/sonnes/gopi/pkg/store/fs"
 )
 
 func file(text string) *fstest.MapFile {
@@ -31,9 +30,9 @@ func skillNames(skills []def.Skill) []string {
 	return out
 }
 
-// skillsOf returns the skills that [storefs.FS] reads from fsys.
+// skillsOf returns the skills that [def.FS] reads from fsys.
 func skillsOf(ctx context.Context, fsys fs.FS) ([]def.Skill, error) {
-	set, err := storefs.FS(fsys).Load(ctx)
+	set, err := def.FS("project", fsys).Load(ctx)
 	return set.Skills, err
 }
 
@@ -83,7 +82,7 @@ func TestSkillsReadsEachSkillFolder(t *testing.T) {
 	assert.Equal(t, "Deploy the service.", deploy.Description)
 	assert.Equal(t, "Run scripts/run.sh.", deploy.Body)
 	assert.Equal(t, "skills/deploy/SKILL.md", deploy.Path)
-	assert.Empty(t, deploy.Qualifier)
+	assert.Equal(t, "project", deploy.Scope)
 	assert.Nil(t, deploy.Extra)
 
 	script, err := fs.ReadFile(deploy.Files, "scripts/run.sh")
@@ -190,11 +189,12 @@ Run it.
 			"Bash(git push *)",
 			"Read",
 		},
-		Model:       "claude-haiku-4-5",
-		NoModelCall: true,
-		Fork:        true,
-		Agent:       "deployer",
+		Model:                  "claude-haiku-4-5",
+		DisableModelInvocation: true,
+		Scope:                  "project",
 		Extra: map[string]any{
+			"context":        "fork",
+			"agent":          "deployer",
 			"license":        "MIT",
 			"user-invocable": false,
 			"argument-hint":  "[env]",
@@ -240,7 +240,7 @@ body`
 	assert.Equal(t, def.Extra{"argument-hint": "[env] [region]"}, got.Extra)
 }
 
-func TestSkillsSkipBadSkills(t *testing.T) {
+func TestSkillsReportBadSkills(t *testing.T) {
 	tests := []struct {
 		name string
 		file *fstest.MapFile
@@ -250,6 +250,7 @@ func TestSkillsSkipBadSkills(t *testing.T) {
 		{"bad yaml", file("---\ndescription: x\n- item\n---\nbody\n")},
 		{"a description that is not text", file("---\ndescription:\n  a: b\n---\nbody\n")},
 		{"no description and no body", file("---\nmodel: haiku\n---\n\n")},
+		{"a bad bool", file("---\ndescription: x\ndisable-model-invocation: maybe\n---\nbody\n")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -258,10 +259,10 @@ func TestSkillsSkipBadSkills(t *testing.T) {
 				"skills/good/SKILL.md": skillFile("Works.", "body"),
 			}
 
-			got, err := skillsOf(context.Background(), fsys)
-			require.NoError(t, err)
+			set := setOf(t, fsys)
 
-			assert.Equal(t, []string{"good"}, skillNames(got))
+			assert.Equal(t, []string{"good"}, skillNames(set.Skills))
+			assert.Equal(t, []string{"skills/bad/SKILL.md"}, fileErrorPaths(t, set.Errors))
 		})
 	}
 }

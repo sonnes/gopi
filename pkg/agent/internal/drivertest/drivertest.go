@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sonnes/gopi/pkg/agent"
+	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/session"
-	storefs "github.com/sonnes/gopi/pkg/store/fs"
 	"github.com/sonnes/gopi/pkg/tool"
 )
 
@@ -44,12 +44,17 @@ type Suite struct {
 	// WriteDefs makes r write the definitions of its config, as the start
 	// of its CLI does.
 	WriteDefs func(t *testing.T, r agent.Runner)
+	// NoCLI is the driver with a binary that does not exist. A run of
+	// its agent writes the base of the prompt to the log, and then fails
+	// to start the CLI.
+	NoCLI agent.Driver
 }
 
 // Run runs every case as a subtest of t.
 func Run(t *testing.T, s Suite) {
 	t.Run("Rejects", s.rejects)
 	t.Run("Defs", s.defs)
+	t.Run("Preload", s.preload)
 }
 
 func (s Suite) rejects(t *testing.T) {
@@ -137,7 +142,7 @@ func (s Suite) defs(t *testing.T) {
 	}{
 		{
 			name:      "a skill of a folder",
-			defs:      storefs.Dir(skillDir(t)),
+			defs:      def.Dir("project", skillDir(t)),
 			skills:    []string{"deploy"},
 			wantSkill: true,
 		},
@@ -175,6 +180,43 @@ func (s Suite) defs(t *testing.T) {
 			assert.NoDirExists(t, folder, "the folder lives for the process of the CLI")
 		})
 	}
+}
+
+// preload checks that the prompt of the agent file and the body of a
+// preloaded skill reach the prompt of the CLI.
+func (s Suite) preload(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	set := def.Set{
+		Agents: []def.Agent{{
+			Name:        "reviewer",
+			Description: "Review a diff.",
+			Prompt:      "You review.",
+			Skills:      []string{"lint"},
+		}},
+		Skills: []def.Skill{
+			{Name: "deploy", Description: "D.", Body: "Do it.", DisableModelInvocation: true},
+			{Name: "lint", Description: "L.", Body: "Lint it.", DisableModelInvocation: true},
+		},
+	}
+	r, err := s.NoCLI.Start(context.Background(), agent.Config{
+		SessionID: sessionID,
+		Store:     session.NewMemoryStore(),
+		Tools:     s.Tools,
+		Defs:      set,
+		Agent:     "reviewer",
+		Skills:    []string{"deploy"},
+	})
+	require.NoError(t, err)
+	defer func() { _ = r.Close() }()
+
+	_, err = r.Run(context.Background(), session.Text("Hi.")).Wait()
+	require.Error(t, err, "the CLI does not start")
+
+	assert.Equal(t, []ai.Section{
+		{Name: "agent", Text: "You review."},
+		{Name: "skill:deploy", Text: "## Skill: deploy\n\nDo it."},
+		{Name: "skill:lint", Text: "## Skill: lint\n\nLint it."},
+	}, r.State().Sections())
 }
 
 // skillDir writes a folder with the skill deploy.

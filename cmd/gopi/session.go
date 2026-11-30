@@ -91,9 +91,8 @@ func (m models) modelErr(spec string, err error, listErrs []error) error {
 // openSession returns the session of o in h. If the store of h has the
 // session of --session-id, openSession changes its config with the
 // flags that o sets, and the session keeps the rest of its config.
-// Otherwise it creates the session from the flags and the agent file
-// of --agent. If neither gives a model, the session gets the first
-// model of the first provider with models.
+// Otherwise it creates the session from the flags, with the model of
+// [pickModel].
 func openSession(ctx context.Context, h *host.Host, o options, m models) (host.Session, error) {
 	dir, err := filepath.Abs(o.root)
 	if err != nil {
@@ -111,10 +110,14 @@ func openSession(ctx context.Context, h *host.Host, o options, m models) (host.S
 		return sess, err
 	}
 
+	model, err := m.pickModel(ctx, o)
+	if err != nil {
+		return host.Session{}, err
+	}
 	config := host.Config{
 		ID:     o.sessionID,
 		Agent:  o.agent,
-		Model:  o.model,
+		Model:  model,
 		Effort: ai.ThinkingLevel(o.thinking),
 		Mode:   permission.Mode(o.mode),
 		Dir:    dir,
@@ -123,30 +126,37 @@ func openSession(ctx context.Context, h *host.Host, o options, m models) (host.S
 	}
 	err = m.retry(ctx, func() error {
 		var err error
-		sess, err = m.create(ctx, h, config)
+		sess, err = h.Create(ctx, config)
 		return err
 	})
 	return sess, err
 }
 
-// create creates the session of config in h. If neither config nor its
-// agent file gives a model, create gives the session the first model
-// of the first provider with models.
-func (m models) create(ctx context.Context, h *host.Host, config host.Config) (host.Session, error) {
-	sess, err := h.Create(ctx, config)
-	var unknown *catalog.UnknownModelError
-	noModel := config.Model == "" && errors.As(err, &unknown) && unknown.Spec == ""
-	if !noModel {
-		return sess, err
+// pickModel returns the model of a new session of o: --model, then the
+// model of the agent file of --agent if it does not inherit, then the
+// first model of the first provider with models.
+func (m models) pickModel(ctx context.Context, o options) (string, error) {
+	if o.model != "" {
+		return o.model, nil
 	}
-	config.Model = defaultSpec(m.ds, m.found)
-	if config.Model == "" {
-		return host.Session{}, fmt.Errorf(
+	if o.agent != "" {
+		set, err := defs(o).Load(ctx)
+		if err != nil {
+			return "", err
+		}
+		a, ok := set.Agent(o.agent)
+		if ok && !a.InheritsModel() {
+			return a.Model, nil
+		}
+	}
+	spec := defaultSpec(m.ds, m.found)
+	if spec == "" {
+		return "", fmt.Errorf(
 			"no default model: give a spec with --model, such as %s/<model-id>",
 			m.found[0].Provider,
 		)
 	}
-	return h.Create(ctx, config)
+	return spec, nil
 }
 
 // change sets in c each flag that o sets, for a session in the folder

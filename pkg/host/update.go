@@ -18,7 +18,7 @@ import (
 // agent.
 //
 // Update returns [ErrInvalid] if change sets another ID, Dir, AddDirs,
-// DefDirs, or Agent, or a model of another kind of agent, because the
+// or Agent, or a model of another kind of agent, because the
 // new agent then cannot resume the conversation. It also returns
 // [ErrInvalid] for a config that [Host.Create] refuses. Such a change
 // changes nothing.
@@ -88,12 +88,11 @@ func (h *Host) checkChange(old, config Config) error {
 	fixed := old.ID == config.ID &&
 		old.Dir == config.Dir &&
 		slices.Equal(old.AddDirs, config.AddDirs) &&
-		old.Agent == config.Agent &&
-		slices.Equal(old.DefDirs, config.DefDirs)
+		old.Agent == config.Agent
 	if !fixed {
 		return fmt.Errorf("the ID, the folders, and the agent file cannot change: %w", ErrInvalid)
 	}
-	driver, err := h.check(config, false)
+	driver, _, err := h.agentConfig(config)
 	if err != nil {
 		return err
 	}

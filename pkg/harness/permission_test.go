@@ -109,7 +109,7 @@ func TestTheModeOfASubagent(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			sub := reviewer
-			sub.Mode = tt.mode
+			sub.PermissionMode = tt.mode
 			p := &script{responses: []ai.Message{
 				callTool("c1", "agent", `{"agent":"reviewer","prompt":"go"}`),
 				callTool("c2", "echo", `{"s":"hi"}`),

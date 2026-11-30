@@ -127,10 +127,10 @@ func lastUser(t *testing.T, p *script) []string {
 
 func TestASlashCallLoadsTheSkillBeforeTheText(t *testing.T) {
 	userOnly := def.Skill{
-		Name:        "lw-tasks",
-		Description: "File a task.",
-		Body:        "File one task.",
-		NoModelCall: true,
+		Name:                   "lw-tasks",
+		Description:            "File a task.",
+		Body:                   "File one task.",
+		DisableModelInvocation: true,
 	}
 	tests := []struct {
 		name  string

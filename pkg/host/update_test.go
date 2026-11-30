@@ -121,7 +121,6 @@ func TestUpdateRefusesAChange(t *testing.T) {
 	}{
 		{name: "the ID", change: func(c *host.Config) { c.ID = "s2" }},
 		{name: "the folder", change: func(c *host.Config) { c.Dir = "/other" }},
-		{name: "the dirs", change: func(c *host.Config) { c.DefDirs = []string{"/other"} }},
 		{name: "the agent file", change: func(c *host.Config) { c.Agent = "reviewer" }},
 		{name: "the kind of agent", change: func(c *host.Config) { c.Model = "other/x" }},
 		{name: "a bad effort", change: func(c *host.Config) { c.Effort = "huge" }},

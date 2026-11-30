@@ -109,18 +109,6 @@ func TestLoad_ANilSourceGivesNothing(t *testing.T) {
 	assert.Equal(t, def.Set{}, set)
 }
 
-func TestCheckSkills_FailsOnAnUnknownSkill(t *testing.T) {
-	require.NoError(t, clidefs.CheckSkills(t.Context(), someDefs, []string{"deploy"}))
-
-	err := clidefs.CheckSkills(t.Context(), someDefs, []string{"missing"})
-
-	assert.ErrorContains(t, err, `"missing"`)
-}
-
-func TestCheckSkills_NoNamesLoadsNothing(t *testing.T) {
-	assert.NoError(t, clidefs.CheckSkills(t.Context(), failingSource{}, nil))
-}
-
 func TestModel(t *testing.T) {
 	tests := []struct{ parent, model, want string }{
 		{"claude-code/opus", "", ""},

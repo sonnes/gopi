@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/sonnes/gopi/pkg/catalog"
+	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/harness"
 	"github.com/sonnes/gopi/pkg/host"
 )
@@ -20,6 +21,7 @@ func Manage(
 	h, err := host.Open(ctx, cat,
 		host.Store(store),
 		host.Tools(harness.Coding()...),
+		host.Defs(def.Dir("project", "repos/site/.agents")),
 	)
 	if err != nil {
 		return err
@@ -34,9 +36,8 @@ func Manage(
 		return err
 	}
 	notes, err := h.Create(ctx, host.Config{
-		Model:   "codex/gpt-6-astra",
-		Dir:     "repos/site",
-		DefDirs: []string{"repos/site/.agents"},
+		Model: "codex/gpt-6-astra",
+		Dir:   "repos/site",
 	})
 	if err != nil {
 		return err

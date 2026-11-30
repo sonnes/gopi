@@ -15,7 +15,6 @@ import (
 	"github.com/sonnes/gopi/pkg/sandbox/bash"
 	"github.com/sonnes/gopi/pkg/sandbox/read"
 	"github.com/sonnes/gopi/pkg/session"
-	storefs "github.com/sonnes/gopi/pkg/store/fs"
 )
 
 // done is a provider that answers each call with "Done.".
@@ -46,7 +45,7 @@ func Example() {
 	h := harness.New(
 		harness.Catalog(cat),
 		harness.Defs(def.Layers(
-			storefs.Dir(dir),
+			def.Dir("project", dir),
 			def.Set{Agents: []def.Agent{{
 				Name:        "reviewer",
 				Description: "Review a diff.",

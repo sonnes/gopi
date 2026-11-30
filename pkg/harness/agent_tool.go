@@ -14,16 +14,15 @@ import (
 
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/ai"
-	"github.com/sonnes/gopi/pkg/catalog"
 	"github.com/sonnes/gopi/pkg/def"
-	"github.com/sonnes/gopi/pkg/permission"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
 )
 
 // childCall is the subagent of a child call of the harness.
 type childCall struct {
-	sub    def.Agent
+	plan   resolve.Plan
 	parent agent.ParentRef
 }
 
@@ -127,11 +126,16 @@ func (t *agentTool) Run(ctx context.Context, call ai.ToolCall) (ai.ToolResult, e
 	if err != nil {
 		return errorResult(err.Error()), nil
 	}
-	spec, err := childSpec(t.asm.h.cat, t.asm.Spec, sub)
+	rt := planRuntime{
+		cat:       t.asm.h.cat,
+		skillTool: t.asm.hasTool(tool.Skill),
+	}
+	plan, err := resolve.Subagent(t.asm.plan, sub.Name, rt)
 	if err != nil {
 		return errorResult(fmt.Sprintf("the subagent did not start: %s", err)), nil
 	}
-	child, err := t.start(ctx, sub, spec, id, call.ID)
+	spec := plan.Config.Spec
+	child, err := t.start(ctx, plan, id, call.ID)
 	if err != nil {
 		return errorResult(fmt.Sprintf("the subagent did not start: %s", err)), nil
 	}
@@ -180,38 +184,18 @@ func newChildID(parentID, name string) (string, error) {
 	return agent.ChildID(parentID, name, hex.EncodeToString(b)), nil
 }
 
-// childMode returns the mode of a subagent. parent is the mode of the
-// parent, and file is the mode that the file of the subagent sets. If
-// file is empty or unknown, the child gets the mode of the parent.
-// Otherwise the child gets the stricter mode, so a file cannot give
-// more access than the parent has.
-func childMode(parent permission.Mode, file string) permission.Mode {
-	if file == "" {
-		return parent
-	}
-	mode, err := permission.ParseMode(file)
-	if err != nil {
-		return parent
-	}
-	return permission.Stricter(parent, mode)
-}
-
-// start returns the child agent of sub on the model spec, over the
-// session id, or over an unsaved log if id is "".
-func (t *agentTool) start(ctx context.Context, sub def.Agent, spec, id, callID string) (*agent.Agent, error) {
-	h := t.asm.h
-	c := h.cfg
+// start returns the child agent of plan, over the session id, or over
+// an unsaved log if id is "".
+func (t *agentTool) start(ctx context.Context, plan resolve.Plan, id, callID string) (*agent.Agent, error) {
+	c := plan.Config
 	c.SessionID = id
-	c.Spec = spec
-	c.Mode = childMode(h.cfg.Mode, sub.Mode)
-	c.Sections = nil
-	call, err := h.call(c)
+	call, err := t.asm.h.call(c)
 	if err != nil {
 		return nil, err
 	}
-	call.system = t.childSystem(sub)
+	call.system = ""
 	call.child = &childCall{
-		sub: sub,
+		plan: plan,
 		parent: agent.ParentRef{
 			SessionID:  t.asm.sessionID,
 			ToolCallID: callID,
@@ -221,19 +205,6 @@ func (t *agentTool) start(ctx context.Context, sub def.Agent, spec, id, callID s
 		return call.newAgent(ctx)
 	}
 	return call.start(ctx)
-}
-
-// childSystem returns the base text of the prompt of a child: the prompt
-// of sub, then the body of each skill that sub preloads.
-func (t *agentTool) childSystem(sub def.Agent) string {
-	parts := []string{sub.Prompt}
-	for _, name := range sub.Skills {
-		s, ok := t.asm.skill(name)
-		if ok {
-			parts = append(parts, skillText(name, s))
-		}
-	}
-	return strings.Join(parts, "\n\n")
 }
 
 // run runs child with prompt, sends each event and the end of the
@@ -320,65 +291,4 @@ func (s agentStats) trailer() string {
 		s.duration.Milliseconds(),
 	)
 	return b.String()
-}
-
-// childSpec returns the model spec of the subagent sub. A model that
-// [def.Agent.InheritsModel] reports, or a model that cat does not know,
-// such as the alias "opus", gives the spec of the parent. Any other
-// error of cat is an error, such as a bare ID that two providers serve.
-// The child then does not run on a model that its file did not name.
-func childSpec(cat *catalog.Catalog, parent string, sub def.Agent) (string, error) {
-	if sub.InheritsModel() {
-		return parent, nil
-	}
-	file := sub.Model
-	_, err := cat.Model(file)
-	if errors.Is(err, catalog.ErrUnknownModel) {
-		return parent, nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return file, nil
-}
-
-// keepTools returns the tools that sub can call: the tools of its tools
-// key, or all of them if it has none, without the tools of its
-// disallowedTools key.
-func keepTools(tools []tool.Tool, sub def.Agent) []tool.Tool {
-	allowed := names(tool.ListNames(sub.Tools))
-	denied := names(ruleNames(sub.Disallowed))
-	var out []tool.Tool
-	for _, t := range tools {
-		name := t.Info().Name
-		if denied[name] {
-			continue
-		}
-		if sub.Tools != nil && !allowed[name] {
-			continue
-		}
-		out = append(out, t)
-	}
-	return out
-}
-
-// ruleNames returns the tool names that the rules of a
-// disallowedTools list cover, as [tool.RuleNames] gives them. A rule
-// with content, such as "Bash(git push *)", removes the whole tool.
-func ruleNames(rules []string) []string {
-	var out []string
-	for _, r := range rules {
-		name, _ := tool.SplitRule(r)
-		out = append(out, tool.RuleNames(name)...)
-	}
-	return out
-}
-
-// names returns a set of the names.
-func names(list []string) map[string]bool {
-	out := make(map[string]bool, len(list))
-	for _, n := range list {
-		out[n] = true
-	}
-	return out
 }

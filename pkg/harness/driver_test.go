@@ -14,11 +14,11 @@ import (
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/harness"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/sandbox"
 	"github.com/sonnes/gopi/pkg/sandbox/read"
 	"github.com/sonnes/gopi/pkg/session"
-	storefs "github.com/sonnes/gopi/pkg/store/fs"
 	"github.com/sonnes/gopi/pkg/tool"
 )
 
@@ -68,9 +68,35 @@ func TestStartAddsTheSystemAndTheSkills(t *testing.T) {
 	})
 	run(t, a, "hi")
 
-	want := "You are a test agent.\n\n## Skill: deploy\n\nRun scripts/run.sh."
-	assert.Equal(t, want, section(a, harness.SystemSection))
+	assert.Equal(t, "You are a test agent.", section(a, harness.SystemSection))
+	assert.Equal(t, "## Skill: deploy\n\nRun scripts/run.sh.", section(a, "skill:deploy"))
 	assert.Equal(t, "Review the diff.", section(a, "review"), "the sections of the config come after")
+}
+
+func TestStartRunsTheAgentFileOfTheConfig(t *testing.T) {
+	p := &script{responses: []ai.Message{
+		callTool("c1", "echo", `{"s":"x"}`),
+		reply("done"),
+	}}
+	h := harness.New(with(base(p), harness.Toolset(harness.Tools(echo)))...)
+	file := def.Agent{
+		Name:            "reviewer",
+		Prompt:          "You review code.",
+		DisallowedTools: []string{"echo"},
+		MaxTurns:        1,
+	}
+
+	a := start(t, h, agent.Config{
+		SessionID: "s1",
+		Spec:      "fake/one",
+		Defs:      def.Set{Agents: []def.Agent{file}},
+		Agent:     "reviewer",
+	})
+	_, err := a.Run(context.Background(), session.Text("hi")).Wait()
+
+	assert.ErrorContains(t, err, "more than 1 turns", "maxTurns of the file stops the run")
+	assert.Equal(t, "You review code.", section(a, resolve.AgentSection))
+	assert.NotContains(t, toolNames(a), "echo", "the file removes the tool")
 }
 
 func TestStartAddsTheHooksAndTheTools(t *testing.T) {
@@ -227,7 +253,7 @@ func TestStartFails(t *testing.T) {
 				Spec:      "fake/one",
 				Skills:    []string{"missing"},
 			},
-			errText: `harness: preload the skill "missing": no skill has this name`,
+			errText: `harness: resolve: preload the skill "missing": no skill has this name`,
 		},
 		{
 			name: "an unknown mode",
@@ -258,7 +284,7 @@ func TestStartLoadsTheDefsOfTheConfig(t *testing.T) {
 	a := start(t, h, agent.Config{
 		SessionID: "s1",
 		Spec:      "fake/one",
-		Defs:      storefs.Dir(dir),
+		Defs:      def.Dir("project", dir),
 	})
 	run(t, a, "hi")
 

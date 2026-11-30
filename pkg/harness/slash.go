@@ -7,6 +7,7 @@ import (
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 )
 
 // slashSkills returns the hook that loads the skill that a user message
@@ -58,7 +59,8 @@ func withSkillBody(m ai.Message, set def.Set) (ai.Message, bool) {
 		return m, false
 	}
 	s, _ := set.Skill(name)
-	body := ai.Text{Text: skillHeading(name) + skillBody(s)}
+	s.Body = skillBody(s)
+	body := ai.Text{Text: resolve.SkillText(s)}
 	m.Content = slices.Insert(slices.Clone(m.Content), at, ai.Content(body))
 	return m, true
 }

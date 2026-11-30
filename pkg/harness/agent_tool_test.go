@@ -13,6 +13,7 @@ import (
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/harness"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
 )
@@ -87,7 +88,7 @@ func TestTaskRunsTheSubagentInAChildSession(t *testing.T) {
 	c.SessionID = id
 	c.Spec = ""
 	child := start(t, h, c)
-	assert.Equal(t, "You review code.", section(child, harness.SystemSection))
+	assert.Equal(t, "You review code.", section(child, resolve.AgentSection))
 	assert.NotContains(t, toolNames(child), "agent", "a child cannot start a subagent")
 }
 
@@ -218,7 +219,7 @@ func TestTaskKeepsAToolWithContent(t *testing.T) {
 	}, tool.Description("Another tool."))
 	limited := reviewer
 	limited.Tools = []string{"echo(hi *)", "other"}
-	limited.Disallowed = []string{"other"}
+	limited.DisallowedTools = []string{"other"}
 	p := &script{responses: []ai.Message{
 		callTool("c1", "agent", `{"agent":"reviewer","prompt":"go"}`),
 		reply("done"),

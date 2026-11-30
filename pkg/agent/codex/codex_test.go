@@ -1178,7 +1178,6 @@ func TestRecordedApproval(t *testing.T) {
 
 func TestUserInputsMentionASkill(t *testing.T) {
 	skills := def.Set{Skills: []def.Skill{
-		{Name: "deploy", Qualifier: "ops"},
 		{Name: "lw-tasks"},
 	}}
 	image := ai.File{MediaType: "image/png", Data: []byte("png")}
@@ -1197,11 +1196,6 @@ func TestUserInputsMentionASkill(t *testing.T) {
 			name:  "a skill after an image",
 			input: []ai.Content{image, ai.Text{Text: "/lw-tasks"}},
 			want:  []string{"", "$lw-tasks"},
-		},
-		{
-			name:  "the name that Codex knows",
-			input: []ai.Content{ai.Text{Text: "/ops:deploy now"}},
-			want:  []string{"$deploy now"},
 		},
 		{
 			name:  "no skill",

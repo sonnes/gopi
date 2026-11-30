@@ -1,4 +1,4 @@
-package fs_test
+package def_test
 
 import (
 	"context"
@@ -11,9 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
-	storefs "github.com/sonnes/gopi/pkg/store/fs"
 )
 
 func agentFile(name, description, prompt string) *fstest.MapFile {
@@ -28,9 +26,29 @@ func agentNames(agents []def.Agent) []string {
 	return out
 }
 
-// agentsOf returns the agents that [storefs.FS] reads from fsys.
+// setOf returns the set that [def.FS] reads from fsys.
+func setOf(t *testing.T, fsys fs.FS) def.Set {
+	t.Helper()
+	set, err := def.FS("project", fsys).Load(t.Context())
+	require.NoError(t, err)
+	return set
+}
+
+// fileErrorPaths returns the path of each [*def.FileError] of errs.
+func fileErrorPaths(t *testing.T, errs []error) []string {
+	t.Helper()
+	var out []string
+	for _, err := range errs {
+		var fe *def.FileError
+		require.ErrorAs(t, err, &fe)
+		out = append(out, fe.Path)
+	}
+	return out
+}
+
+// agentsOf returns the agents that [def.FS] reads from fsys.
 func agentsOf(ctx context.Context, fsys fs.FS) ([]def.Agent, error) {
-	set, err := storefs.FS(fsys).Load(ctx)
+	set, err := def.FS("project", fsys).Load(ctx)
 	return set.Agents, err
 }
 
@@ -94,16 +112,17 @@ Read the diff.
 			"Grep",
 			"Bash(git diff *)",
 		},
-		Disallowed: []string{"Write"},
-		Model:      "anthropic/claude-sonnet-4-5",
-		Effort:     ai.ThinkingHigh,
-		Mode:       "acceptEdits",
-		MaxTurns:   12,
+		DisallowedTools: []string{"Write"},
+		Model:           "anthropic/claude-sonnet-4-5",
+		Effort:          "high",
+		PermissionMode:  "acceptEdits",
+		MaxTurns:        12,
 		Skills: []string{
 			"lint",
 			"test",
 		},
 		Prompt: "Read the diff.",
+		Scope:  "project",
 		Path:   "agents/a.md",
 		Extra: map[string]any{
 			"color":      "blue",
@@ -150,8 +169,6 @@ func TestAgentMaxTurns(t *testing.T) {
 		{"a number", "maxTurns: 5\n", 5},
 		{"a string", "maxTurns: \"7\"\n", 7},
 		{"zero", "maxTurns: 0\n", 0},
-		{"negative", "maxTurns: -3\n", 0},
-		{"not a number", "maxTurns: many\n", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -168,12 +185,26 @@ func TestAgentsQuoteValuesThatAreNotValidYAML(t *testing.T) {
 	assert.Equal(t, "Use when: the user asks for #review.", got.Description)
 }
 
-func TestAgentsSkipBadFiles(t *testing.T) {
+func TestAgentsReportBadMaxTurns(t *testing.T) {
+	for _, line := range []string{"maxTurns: -3\n", "maxTurns: many\n", "maxTurns: [1]\n"} {
+		t.Run(line, func(t *testing.T) {
+			fsys := fstest.MapFS{
+				"agents/a.md": file("---\nname: a\ndescription: A.\n" + line + "---\nbody"),
+			}
+
+			set := setOf(t, fsys)
+
+			assert.Empty(t, set.Agents)
+			assert.Equal(t, []string{"agents/a.md"}, fileErrorPaths(t, set.Errors))
+		})
+	}
+}
+
+func TestAgentsReportBadFiles(t *testing.T) {
 	tests := []struct {
 		name string
 		file *fstest.MapFile
 	}{
-		{"no frontmatter", file("# Notes\n")},
 		{"unclosed frontmatter", file("---\nname: x\ndescription: X.\n")},
 		{"bad yaml", file("---\nname: x\ndescription: X.\n- item\n---\nbody\n")},
 		{"no name", file("---\ndescription: X.\n---\nbody\n")},
@@ -187,12 +218,38 @@ func TestAgentsSkipBadFiles(t *testing.T) {
 				"agents/good.md": agentFile("good", "Works.", "body"),
 			}
 
-			got, err := agentsOf(context.Background(), fsys)
-			require.NoError(t, err)
+			set := setOf(t, fsys)
 
-			assert.Equal(t, []string{"good"}, agentNames(got))
+			assert.Equal(t, []string{"good"}, agentNames(set.Agents))
+			assert.Equal(t, []string{"agents/bad.md"}, fileErrorPaths(t, set.Errors))
 		})
 	}
+}
+
+// A file with no frontmatter, such as a README, is not an agent file.
+func TestAgentsSkipAFileWithNoFrontmatter(t *testing.T) {
+	fsys := fstest.MapFS{
+		"agents/README.md": file("# Notes\n"),
+		"agents/good.md":   agentFile("good", "Works.", "body"),
+	}
+
+	set := setOf(t, fsys)
+
+	assert.Equal(t, []string{"good"}, agentNames(set.Agents))
+	assert.Empty(t, set.Errors)
+}
+
+func TestAgentsOfOneNameKeepTheLaterFileInPathOrder(t *testing.T) {
+	fsys := fstest.MapFS{
+		"agents/a.md":      agentFile("reviewer", "First.", "first"),
+		"agents/b.md":      agentFile("writer", "Writer.", "body"),
+		"agents/team/c.md": agentFile("reviewer", "Last.", "last"),
+	}
+
+	set := setOf(t, fsys)
+
+	require.Equal(t, []string{"writer", "reviewer"}, agentNames(set.Agents))
+	assert.Equal(t, "agents/team/c.md", set.Agents[1].Path)
 }
 
 func TestAgentsThatFindNothingGiveNothing(t *testing.T) {

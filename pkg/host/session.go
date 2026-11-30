@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sonnes/gopi/pkg/agent"
+	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/session"
 )
@@ -216,7 +217,7 @@ func (s *hosted) newRunner(ctx context.Context) (agent.Runner, agent.State, erro
 	if err != nil {
 		return nil, agent.State{}, err
 	}
-	d, model, err := h.cat.Driver(config.Model)
+	d, c, err := h.agentConfig(config)
 	if err != nil {
 		return nil, agent.State{}, fmt.Errorf("host: session %s: %w", s.id, err)
 	}
@@ -225,43 +226,20 @@ func (s *hosted) newRunner(ctx context.Context) (agent.Runner, agent.State, erro
 	s.rules = config.rules()
 	s.dir = config.Dir
 	s.mu.Unlock()
-	skillRules, err := h.skillRules(ctx, config)
-	if err != nil {
-		return nil, agent.State{}, fmt.Errorf("host: session %s: %w", s.id, err)
-	}
-	var hooks []agent.Hook
 	if h.needsRulesHook(config) {
-		hooks = []agent.Hook{rulesHook(s)}
+		c.Hooks = []agent.Hook{rulesHook(s)}
 	}
 
 	// The driver gets the snapshot, so it does not read the log a second
 	// time. The host checks the Allow rules and the Ask rules, so the
 	// driver gets only the Deny rules, to remove a tool.
-	runner, err := d.Start(ctx, agent.Config{
-		SessionID: s.id,
-		Store:     session.Preloaded(h.store, s.id, snap),
-		Spec:      config.Model,
-		Model:     model,
-		Mode:      config.Mode,
-		Dir:       config.Dir,
-		AddDirs:   config.AddDirs,
-		Sections:  h.sectionsOf(config, s.id, skillRules),
-		Defs:      h.configDefs(config),
-		Skills:    config.Skills,
-		Effort:    config.Effort,
-		ToolNames: config.ToolNames,
-		Deny:      config.Deny,
-		MCP:       config.MCP,
-		Approve:   s.approve,
-		Idle:      s.idle,
-		Wake:      s.woke,
-		Hooks:     hooks,
-		Tools:     h.tools,
-
-		Compaction:     h.compaction,
-		AutoCompact:    config.AutoCompact,
-		CacheRetention: config.CacheRetention,
-	})
+	c.SessionID = s.id
+	c.Store = session.Preloaded(h.store, s.id, snap)
+	c.Sections = h.sectionsOf(s.id)
+	c.Approve = s.approve
+	c.Idle = s.idle
+	c.Wake = s.woke
+	runner, err := d.Start(ctx, c)
 	if err != nil {
 		return nil, agent.State{}, fmt.Errorf("host: start session %s: %w", s.id, err)
 	}
@@ -271,6 +249,22 @@ func (s *hosted) newRunner(ctx context.Context) (agent.Runner, agent.State, erro
 		return nil, agent.State{}, errors.Join(err, runner.Close())
 	}
 	return runner, state, nil
+}
+
+// sectionsOf returns the function that gives the sections of
+// [Sections] for the session id, or nil if the host has none.
+func (h *Host) sectionsOf(id string) agent.SystemFunc {
+	fn := h.sections
+	if fn == nil {
+		return nil
+	}
+	return func(ctx context.Context) ([]ai.Section, error) {
+		out, err := fn(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("host: session %s: the sections: %w", id, err)
+		}
+		return out, nil
+	}
 }
 
 // viewerState returns a copy of s with no queues and no log, as a

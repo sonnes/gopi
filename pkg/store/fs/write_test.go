@@ -1,6 +1,7 @@
 package fs_test
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,30 +10,39 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
 	storefs "github.com/sonnes/gopi/pkg/store/fs"
 )
 
+// readSet reads the definitions that [def.FS] reads from fsys.
+func readSet(t *testing.T, fsys fs.FS) def.Set {
+	t.Helper()
+	set, err := def.FS("", fsys).Load(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, set.Errors)
+	return set
+}
+
 func TestWriteSkills_RoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	skill := def.Skill{
-		Name:         "deploy",
-		Description:  "Deploy the app.\n\nUse when: the user asks.",
-		Body:         "Run the script.",
-		AllowedTools: []string{"Bash(git push *)", "Read"},
-		Model:        "opus",
-		NoModelCall:  true,
-		Fork:         true,
-		Agent:        "ops",
-		Extra:        def.Extra{"license": "MIT"},
+		Name:                   "deploy",
+		Description:            "Deploy the app.\n\nUse when: the user asks.",
+		Body:                   "Run the script.",
+		AllowedTools:           []string{"Bash(git push *)", "Read"},
+		Model:                  "opus",
+		DisableModelInvocation: true,
+		Extra: def.Extra{
+			"license": "MIT",
+			"context": "fork",
+			"agent":   "ops",
+		},
 	}
 
-	err := storefs.WriteSkills(filepath.Join(dir, "skills"), []def.Skill{skill}, []string{"deploy"})
+	err := storefs.WriteSkills(filepath.Join(dir, "skills"), []def.Skill{skill})
 	require.NoError(t, err)
 
-	got, err := skillsOf(t.Context(), os.DirFS(dir))
-	require.NoError(t, err)
+	got := readSet(t, os.DirFS(dir)).Skills
 	require.Len(t, got, 1)
 	got[0].Files = nil
 	got[0].Path = ""
@@ -52,7 +62,7 @@ func TestWriteSkills_CopiesTheFilesOfASkill(t *testing.T) {
 		},
 	}
 
-	err := storefs.WriteSkills(dir, []def.Skill{skill}, []string{"deploy"})
+	err := storefs.WriteSkills(dir, []def.Skill{skill})
 	require.NoError(t, err)
 
 	notes, err := os.ReadFile(filepath.Join(dir, "deploy", "docs", "notes.txt"))
@@ -66,41 +76,26 @@ func TestWriteSkills_CopiesTheFilesOfASkill(t *testing.T) {
 	assert.Contains(t, string(main), "New body.")
 }
 
-func TestWriteSkills_UsesTheNameThatTheModelSees(t *testing.T) {
-	dir := t.TempDir()
-	skills := []def.Skill{
-		{Name: "deploy", Qualifier: "ops", Description: "Ops.", Body: "ops"},
-		{Name: "deploy", Description: "Plain.", Body: "plain"},
-	}
-
-	err := storefs.WriteSkills(dir, skills, []string{"ops:deploy", "deploy"})
-	require.NoError(t, err)
-
-	assert.FileExists(t, filepath.Join(dir, "ops:deploy", "SKILL.md"))
-	assert.FileExists(t, filepath.Join(dir, "deploy", "SKILL.md"))
-}
-
 func TestWriteAgents_RoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	agent := def.Agent{
-		Name:        "reviewer",
-		Description: "Review a diff.",
-		Tools:       []string{"Read", "Grep"},
-		Disallowed:  []string{"Bash"},
-		Model:       "opus",
-		Effort:      ai.ThinkingHigh,
-		Mode:        "acceptEdits",
-		MaxTurns:    3,
-		Skills:      []string{"deploy"},
-		Prompt:      "Read the diff.",
-		Extra:       def.Extra{"color": "blue"},
+		Name:            "reviewer",
+		Description:     "Review a diff.",
+		Tools:           []string{"Read", "Grep"},
+		DisallowedTools: []string{"Bash"},
+		Model:           "opus",
+		Effort:          "high",
+		PermissionMode:  "acceptEdits",
+		MaxTurns:        3,
+		Skills:          []string{"deploy"},
+		Prompt:          "Read the diff.",
+		Extra:           def.Extra{"color": "blue"},
 	}
 
 	err := storefs.WriteAgents(filepath.Join(dir, "agents"), []def.Agent{agent})
 	require.NoError(t, err)
 
-	got, err := agentsOf(t.Context(), os.DirFS(dir))
-	require.NoError(t, err)
+	got := readSet(t, os.DirFS(dir)).Agents
 	require.Len(t, got, 1)
 	got[0].Path = ""
 	assert.Equal(t, agent, got[0])
@@ -116,8 +111,7 @@ func TestWriteAgents_KeepsNoToolsAndAllTools(t *testing.T) {
 	err := storefs.WriteAgents(filepath.Join(dir, "agents"), agents)
 	require.NoError(t, err)
 
-	got, err := agentsOf(t.Context(), os.DirFS(dir))
-	require.NoError(t, err)
+	got := readSet(t, os.DirFS(dir)).Agents
 	require.Len(t, got, 2)
 	assert.Nil(t, got[0].Tools)
 	assert.NotNil(t, got[1].Tools)
@@ -136,8 +130,7 @@ func TestWrite_FailsOnANameThatLeavesTheFolder(t *testing.T) {
 	assert.ErrorContains(t, err, "../evil")
 	err = storefs.WriteSkills(
 		dir,
-		[]def.Skill{{Name: "x", Description: "E.", Body: "b"}},
-		[]string{"../evil-skill"},
+		[]def.Skill{{Name: "../evil-skill", Description: "E.", Body: "b"}},
 	)
 	assert.ErrorContains(t, err, "../evil-skill")
 

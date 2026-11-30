@@ -35,25 +35,6 @@ func Load(ctx context.Context, src def.Source) (def.Set, error) {
 	return src.Load(ctx)
 }
 
-// CheckSkills returns an error for the first name that no skill of src
-// has. The harness fails on such a name too. Without names, it loads
-// nothing.
-func CheckSkills(ctx context.Context, src def.Source, names []string) error {
-	if len(names) == 0 {
-		return nil
-	}
-	set, err := Load(ctx, src)
-	if err != nil {
-		return err
-	}
-	for _, name := range names {
-		if _, ok := set.Skill(name); !ok {
-			return fmt.Errorf("clidefs: the skill %q: no skill has this name", name)
-		}
-	}
-	return nil
-}
-
 // Folder is the folder of the definition files of one session of a CLI.
 type Folder struct {
 	root    string

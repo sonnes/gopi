@@ -100,12 +100,12 @@ func Env(kv ...string) Option {
 
 // New returns an agent of the config c over an unsaved session. The
 // history lives in process memory and ends with the process. New
-// ignores the Store of c. New does no I/O, so it does not check the
-// names of Skills. The CLI starts on the first run. If c is not valid,
+// ignores the Store of c. New reads the Defs of c, but it starts no
+// process. The CLI starts on the first run. If c is not valid,
 // each run fails with the error that [Durable] returns.
 func New(c agent.Config, opts ...Option) *Agent {
 	core := cliagent.New(cliName, &c)
-	cfg, err := newConfig(c, opts)
+	cfg, err := resolvedConfig(context.Background(), c, opts)
 	return newAgent(core, cfg, err)
 }
 
@@ -118,13 +118,14 @@ func New(c agent.Config, opts ...Option) *Agent {
 // Durable fails before it opens the session if c is not valid: a hook
 // at a point that the CLI does not call, a mode that
 // [permission.ParseMode] does not know, a name of ToolNames that names
-// a tool of the caller, or a name of Skills that no skill has.
+// a tool of the caller, or a name of Agent or Skills that Defs does
+// not have.
 func Durable(ctx context.Context, c agent.Config, opts ...Option) (*Agent, error) {
-	cfg, err := newConfig(c, opts)
+	cfg, err := resolvedConfig(ctx, c, opts)
 	if err != nil {
 		return nil, err
 	}
-	core, err := cliagent.Open(ctx, cliName, c)
+	core, err := cliagent.Open(ctx, cliName, cfg.Config)
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +143,18 @@ func newOptions(opts []Option) config {
 
 func (c config) environ() []string {
 	return cliproc.Environ(dropped, c.env)
+}
+
+// resolvedConfig returns the config of an agent of c with opts, with
+// the agent file of c applied by [cliagent.Resolve]. The CLI then gets
+// the prompt of the file and the body of each preloaded skill as
+// sections.
+func resolvedConfig(ctx context.Context, c agent.Config, opts []Option) (config, error) {
+	plan, err := cliagent.Resolve(ctx, cliName, c)
+	if err != nil {
+		return config{}, err
+	}
+	return newConfig(plan.Config, opts)
 }
 
 // newConfig returns the config of an agent of c with opts. It does no

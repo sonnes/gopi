@@ -24,15 +24,20 @@ const (
 	ownerExec = 0o100
 )
 
+// The names of the files that [def.FS] reads.
+const (
+	skillFile = "SKILL.md"
+	agentExt  = ".md"
+	fence     = "---"
+)
+
 // WriteSkills writes each skill to dir, in the format of the skills
-// folder of [FS]: dir/<name>/SKILL.md and the support files of the
-// skill. The name of a skill is the name at its index in names, which is
-// the name that the model sees, as [def.Set.SkillNames] gives it. A name
-// that [CheckName] rejects fails the write. A support file that is a
-// symbolic link and does not open stays out.
-func WriteSkills(dir string, skills []def.Skill, names []string) error {
-	for i, s := range skills {
-		name := names[i]
+// folder of [def.FS]: dir/<name>/SKILL.md and the support files of the
+// skill. A name that [CheckName] rejects fails the write. A support
+// file that is a symbolic link and does not open stays out.
+func WriteSkills(dir string, skills []def.Skill) error {
+	for _, s := range skills {
+		name := s.Name
 		if err := CheckName(name); err != nil {
 			return err
 		}
@@ -45,7 +50,7 @@ func WriteSkills(dir string, skills []def.Skill, names []string) error {
 				return fmt.Errorf("fs: write the skill %s: %w", name, err)
 			}
 		}
-		data, err := skillData(name, s)
+		data, err := skillData(s)
 		if err != nil {
 			return fmt.Errorf("fs: write the skill %s: %w", name, err)
 		}
@@ -58,7 +63,7 @@ func WriteSkills(dir string, skills []def.Skill, names []string) error {
 }
 
 // WriteAgents writes each agent to dir, in the format of the agents
-// folder of [FS]: dir/<name>.md. A name that [CheckName] rejects fails
+// folder of [def.FS]: dir/<name>.md. A name that [CheckName] rejects fails
 // the write.
 func WriteAgents(dir string, agents []def.Agent) error {
 	if err := os.MkdirAll(dir, writeDirPerm); err != nil {
@@ -96,13 +101,14 @@ func CheckName(name string) error {
 }
 
 // skillData returns the text of the SKILL.md file of s. The name key is
-// name, so the frontmatter name is the name of the folder.
-func skillData(name string, s def.Skill) ([]byte, error) {
+// the name of the skill, so the frontmatter name is the name of the
+// folder.
+func skillData(s def.Skill) ([]byte, error) {
 	keys := maps.Clone(s.Extra)
 	if keys == nil {
 		keys = def.Extra{}
 	}
-	keys["name"] = name
+	keys["name"] = s.Name
 	keys["description"] = s.Description
 	if len(s.AllowedTools) > 0 {
 		keys["allowed-tools"] = s.AllowedTools
@@ -110,20 +116,14 @@ func skillData(name string, s def.Skill) ([]byte, error) {
 	if s.Model != "" {
 		keys["model"] = s.Model
 	}
-	if s.NoModelCall {
+	if s.DisableModelInvocation {
 		keys["disable-model-invocation"] = true
-	}
-	if s.Fork {
-		keys["context"] = forkContext
-	}
-	if s.Agent != "" {
-		keys["agent"] = s.Agent
 	}
 	return fileData(keys, s.Body)
 }
 
 // agentData returns the text of the file of a. A nil Tools list has no
-// key, and an empty list has an empty key, as [FS] reads them.
+// key, and an empty list has an empty key, as [def.FS] reads them.
 func agentData(a def.Agent) ([]byte, error) {
 	keys := maps.Clone(a.Extra)
 	if keys == nil {
@@ -134,17 +134,17 @@ func agentData(a def.Agent) ([]byte, error) {
 	if a.Tools != nil {
 		keys["tools"] = a.Tools
 	}
-	if len(a.Disallowed) > 0 {
-		keys["disallowedTools"] = a.Disallowed
+	if len(a.DisallowedTools) > 0 {
+		keys["disallowedTools"] = a.DisallowedTools
 	}
 	if a.Model != "" {
 		keys["model"] = a.Model
 	}
 	if a.Effort != "" {
-		keys["effort"] = string(a.Effort)
+		keys["effort"] = a.Effort
 	}
-	if a.Mode != "" {
-		keys["permissionMode"] = a.Mode
+	if a.PermissionMode != "" {
+		keys["permissionMode"] = a.PermissionMode
 	}
 	if a.MaxTurns > 0 {
 		keys["maxTurns"] = a.MaxTurns

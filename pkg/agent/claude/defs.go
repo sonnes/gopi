@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 
 	"github.com/sonnes/gopi/pkg/agent/internal/clidefs"
-	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
 	storefs "github.com/sonnes/gopi/pkg/store/fs"
 )
@@ -36,8 +35,6 @@ func writeDefs(ctx context.Context, src def.Source, f *clidefs.Folder) (def.Set,
 	if err != nil || folder == "" {
 		return set, "", err
 	}
-	names := set.SkillNames()
-
 	for i := range set.Skills {
 		s := &set.Skills[i]
 		s.Model = f.Model(s.Model)
@@ -49,16 +46,12 @@ func writeDefs(ctx context.Context, src def.Source, f *clidefs.Folder) (def.Set,
 		if a.Tools != nil {
 			a.Tools = claudeRules(a.Tools)
 		}
-		a.Disallowed = claudeRules(a.Disallowed)
-		// An agent file has no value for off.
-		if a.Effort == ai.ThinkingOff {
-			a.Effort = ""
-		}
+		a.DisallowedTools = claudeRules(a.DisallowedTools)
 	}
 
 	settings := filepath.Join(folder, settingsDir)
 	skills := filepath.Join(settings, skillsDir)
-	if err := storefs.WriteSkills(skills, set.Skills, names); err != nil {
+	if err := storefs.WriteSkills(skills, set.Skills); err != nil {
 		return def.Set{}, "", err
 	}
 	agents := filepath.Join(settings, agentsDir)

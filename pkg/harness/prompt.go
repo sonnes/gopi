@@ -47,8 +47,8 @@ const (
 )
 
 // skillsIntro tells the model what the skill list is. It holds no rule
-// to use a skill, because the host owns the rules, in the section
-// host.SkillRulesSection, for each driver.
+// to use a skill, because package resolve gives the rules to each
+// driver.
 const skillsIntro = "A skill is a set of instructions that you load with the `skill` tool."
 
 // agentsIntro tells the model how to use the subagent list.
@@ -76,11 +76,11 @@ func DefaultPrompt(_ context.Context, asm *Assembly) ([]ai.Section, error) {
 	}
 
 	var skills []string
-	for i, s := range asm.Skills {
-		if s.NoModelCall {
+	for _, s := range asm.Skills {
+		if s.DisableModelInvocation {
 			continue
 		}
-		skills = append(skills, "- "+asm.SkillName(i)+": "+s.Description)
+		skills = append(skills, "- "+s.Name+": "+s.Description)
 	}
 	if len(skills) > 0 && asm.hasTool(tool.Skill) {
 		text := strings.Join([]string{"## Skills", skillsIntro, strings.Join(skills, "\n")}, "\n\n")

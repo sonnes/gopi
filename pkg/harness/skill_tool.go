@@ -34,22 +34,21 @@ const skillToolDescription = "Load the instructions of a skill. " +
 // prompt stays the same for the whole session, and a provider can cache
 // it.
 type skillTool struct {
-	// names holds the name that the model sees for each skill that the
-	// model can call, in order.
+	// names holds the name of each skill that the model can call, in
+	// order.
 	names []string
-	// defs finds a skill by the name that the model sees, and by its
-	// qualified name.
+	// defs finds a skill by its name.
 	defs def.Set
 }
 
-// newSkillTool returns the skill tool for the skills of defs, which the
-// model sees as names. It leaves out a skill that the model cannot call.
-// With no skill left, it returns nil.
-func newSkillTool(defs def.Set, names []string) *skillTool {
+// newSkillTool returns the skill tool for the skills of defs. It leaves
+// out a skill that the model cannot call. With no skill left, it
+// returns nil.
+func newSkillTool(defs def.Set) *skillTool {
 	t := &skillTool{defs: defs}
-	for i, s := range defs.Skills {
-		if !s.NoModelCall {
-			t.names = append(t.names, names[i])
+	for _, s := range defs.Skills {
+		if !s.DisableModelInvocation {
+			t.names = append(t.names, s.Name)
 		}
 	}
 	if len(t.names) == 0 {
@@ -102,7 +101,7 @@ func (t *skillTool) Run(_ context.Context, call ai.ToolCall) (ai.ToolResult, err
 	}
 
 	s, ok := t.defs.Skill(in.Name)
-	if !ok || s.NoModelCall {
+	if !ok || s.DisableModelInvocation {
 		text := fmt.Sprintf("no skill is named %q. The skills are: %s.", in.Name, strings.Join(t.names, ", "))
 		return errorResult(text), nil
 	}

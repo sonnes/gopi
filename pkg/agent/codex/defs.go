@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/sonnes/gopi/pkg/agent/internal/clidefs"
+	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
 	storefs "github.com/sonnes/gopi/pkg/store/fs"
 )
@@ -51,7 +52,7 @@ func (a *Agent) writeDefs(ctx context.Context) (def.Set, string, map[string]any,
 			files[i].Model = ""
 			files[i].AllowedTools = nil
 		}
-		if err := storefs.WriteSkills(skillRoot, files, set.SkillNames()); err != nil {
+		if err := storefs.WriteSkills(skillRoot, files); err != nil {
 			return def.Set{}, "", nil, err
 		}
 	}
@@ -64,9 +65,9 @@ func (a *Agent) writeDefs(ctx context.Context) (def.Set, string, map[string]any,
 
 // writeRoles writes a role file for each agent to dir, and returns the
 // agents table of the config of a thread. A role has no key for the
-// Tools, the Disallowed, or the MaxTurns of an agent, so it runs with
-// each tool of the session. The role file has no key for the Mode of an
-// agent, because Codex 0.163 runs a role with the sandbox of the session
+// Tools, the DisallowedTools, or the MaxTurns of an agent, so it runs
+// with each tool of the session. The role file has no key for the
+// PermissionMode of an agent, because Codex 0.163 runs a role with the sandbox of the session
 // even if the file sets sandbox_mode. It has no key for the Skills of an
 // agent: the CLI lists each skill to the role. A name that
 // [storefs.CheckName] rejects fails the write.
@@ -112,7 +113,7 @@ func roleData(a def.Agent, model string) ([]byte, error) {
 		{"description", a.Description},
 		{"developer_instructions", instructions},
 		{"model", model},
-		{"model_reasoning_effort", effort(a.Effort)},
+		{"model_reasoning_effort", effort(ai.ThinkingLevel(a.Effort))},
 	}
 
 	var b bytes.Buffer

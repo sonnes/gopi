@@ -55,25 +55,39 @@ The tool list of the host is the full set of tools of each session, and each dri
 
 The harness that is the default driver takes no `Toolset`, because the host gives the tools.
 
-`Config.ToolNames` picks a subset of the list, as the `tools` key of an agent file does. `Create` fails on a name of no tool of the list, and the error names the agent file if the name came from it. A `Deny` rule with no content, such as `WebFetch`, removes the tool. `ToolNames`, `Allow`, `Ask`, and `Deny` take a gopi name, such as `bash`, or a Claude Code name, such as `Bash`. The host checks each rule for each driver, so a rule from a Claude Code settings file works as written.
+`Config.ToolNames` picks a subset of the list, as the `tools` key of an agent file does. `Create` fails on a name of no tool of the list. A `Deny` rule with no content, such as `WebFetch`, removes the tool. `ToolNames`, `Allow`, `Ask`, and `Deny` take a gopi name, such as `bash`, or a Claude Code name, such as `Bash`. The host checks each rule for each driver, so a rule from a Claude Code settings file works as written.
 
-For a bad config, `Create` returns an error that wraps `host.ErrInvalid`, and makes no session. A bad config has a name of no tool of the list, an effort that is not a thinking level, an unknown mode, or a rule that does not parse.
+For a bad config, `Create` returns an error that wraps `host.ErrInvalid`, and makes no session. A bad config has no model, a name of no tool of the list, an effort that is not a thinking level, an unknown mode, or a rule that does not parse.
 
 `anthropic/claude-opus-5-5` runs the same model in the harness. If the file does not have the model of a spec, call `cat.FetchDriverModels(ctx)` before `Create`.
 
 ## Create an Agent From a Folder
 
-`Agent` names an agent file in the `agents/` folder of `DefDirs`:
+`host.Defs` gives the agents and the skills of each session. `Agent` names an agent file in them:
 
 ```go
+h, err := host.Open(ctx, cat,
+	host.Tools(harness.Coding()...),
+	host.Defs(def.Layers(def.Dir("team", teamDir), def.Dir("project", repoDir))),
+)
+if err != nil {
+	log.Fatal(err)
+}
 s, err := h.Create(ctx, host.Config{
-	DefDirs: []string{teamDir, repoDir},
-	Agent:   "reviewer",
-	Dir:     repoDir,
+	Model:  "claude-code/claude-opus-5-5",
+	Agent:  "reviewer",
+	Skills: []string{"style"},
+	Dir:    repoDir,
 })
 ```
 
-The model, the mode, and the effort of the file fill the empty fields of the config, and an edit of them changes only a new session. If two folders have the agent, the later folder wins. The host reads the prompt of the file before each run. Each driver gets the definitions of `host.Defs`, then the skills and the subagents of `DefDirs`. `Agent` can also name an agent of `host.Defs`. Claude Code and Codex read them from a written folder, and they also keep their own skills and subagents. `Skills` lists the skills of a session for a menu. A message that starts with `/` and the name of a skill, such as `/deploy now`, loads that skill in each driver.
+`Model` is required, also with an agent file, because the model picks the driver. The host does not read the definitions. Each driver applies the agent file at each start, so an edit of the file reaches the next start:
+
+- A field that the config sets wins. The effort, the tools, and the turn limit of the file fill the empty fields.
+- The mode of the file can only make the mode of the config stricter.
+- The prompt of the file goes first in the prompt, then the body of each skill of `Skills` and of the `skills` key of the file.
+
+If two sources have the agent, the later source wins. A name that the definitions do not have fails the first run, and not `Create`. Claude Code and Codex read the definitions from a written folder, and they also keep their own skills and subagents. A message that starts with `/` and the name of a skill, such as `/deploy now`, loads that skill in each driver.
 
 ## Send a Message
 

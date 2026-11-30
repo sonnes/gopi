@@ -505,17 +505,32 @@ func setString(c *cli.Command, name string) string {
 	return c.String(name)
 }
 
+// The scopes of the definitions of [defs].
+const (
+	userScope    = "user"
+	projectScope = "project"
+)
+
 // defs returns the definitions of the folders of [defDirs], lowest
-// first.
+// first. The folder of Claude Code in home has the user scope, and the
+// other folders have the project scope.
 func defs(o options) def.Source {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		home = ""
 	}
+	userDir := ""
+	if home != "" {
+		userDir = filepath.Join(home, claudeDir)
+	}
 	dirs := defDirs(o, home)
 	sources := make([]def.Source, len(dirs))
 	for i, d := range dirs {
-		sources[i] = storefs.Dir(d, storefs.InstructionFiles(instructionFiles...))
+		scope := projectScope
+		if d == userDir {
+			scope = userScope
+		}
+		sources[i] = def.Dir(scope, d, def.InstructionFiles(instructionFiles...))
 	}
 	return def.Layers(sources...)
 }

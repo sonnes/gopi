@@ -20,7 +20,6 @@ import (
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/session"
-	storefs "github.com/sonnes/gopi/pkg/store/fs"
 	"github.com/sonnes/gopi/pkg/tool"
 )
 
@@ -357,6 +356,7 @@ func TestAppServerPinsThePermissionKeys(t *testing.T) {
 func TestDriverConformance(t *testing.T) {
 	drivertest.Run(t, drivertest.Suite{
 		Driver:           Driver(),
+		NoCLI:            Driver(Binary(filepath.Join(t.TempDir(), "codex"))),
 		Tools:            allTools,
 		IgnoresToolNames: true,
 		SkillDir:         skillsDir,
@@ -373,7 +373,7 @@ func TestDriverGivesTheRolesToTheCLI(t *testing.T) {
 	root := defsRoot(t)
 	a := startAgent(t, Driver(), agent.Config{
 		Spec: "codex/gpt-5",
-		Defs: storefs.Dir(defsDir(t)),
+		Defs: def.Dir("project", defsDir(t)),
 	})
 
 	_, _, roles, err := a.writeDefs(context.Background())

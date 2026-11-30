@@ -24,9 +24,7 @@
 //     call.
 //   - Merge the sources of definitions with [def.Layers], lowest first.
 //     A later skill or subagent with the same name replaces an earlier
-//     one. A skill with a qualifier keeps its qualified name, such as
-//     "ops:deploy", and the last skill with a name takes the bare name.
-//     A [def.Set] holds definitions in code.
+//     one. A [def.Set] holds definitions in code.
 //   - Give every seeder with [Seed]. The seeders run in order, once, in
 //     a session with no entries. With no seeder, the harness uses
 //     [DefaultSeed].

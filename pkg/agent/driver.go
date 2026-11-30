@@ -62,10 +62,18 @@ type Config struct {
 	// harness reads the instructions. If Defs is nil, the agent has no
 	// definitions.
 	Defs def.Source
-	// Skills names the skills that the agent loads at the start. A name
-	// that Defs does not have fails the start. The harness adds the body
-	// of each skill to the prompt. A driver of a CLI adds no text,
-	// because the CLI lists each skill and loads its body.
+	// Agent names the agent file in Defs that the agent runs. The file
+	// fills each empty field of Effort, a nil ToolNames, and Mode, which
+	// it can only make stricter. Its disallowed tools go after Deny,
+	// its skills go after Skills, and its prompt is a section before
+	// the sections of Sections. Each start of the agent reads the file
+	// again. A name that Defs does not have fails the start. The
+	// driver does not take the model of the file, because the caller
+	// picked the driver with Spec.
+	Agent string
+	// Skills names the skills to preload. Each driver adds the body of
+	// each skill to the prompt, after the prompt of the agent file. A
+	// name that Defs does not have fails the start.
 	Skills []string
 	// Effort is the thinking level of each model call. If it is empty,
 	// the driver keeps the default of the model.

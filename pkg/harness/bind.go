@@ -38,7 +38,7 @@ func SkillTool() Binder {
 	return unbound{
 		name: tool.Skill,
 		bind: func(a *Assembly) (tool.Tool, error) {
-			if t := newSkillTool(a.defs, a.names); t != nil {
+			if t := newSkillTool(a.defs); t != nil {
 				return t, nil
 			}
 			return nil, nil

@@ -13,6 +13,7 @@ import (
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/harness"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/session"
 )
 
@@ -31,13 +32,14 @@ func TestNewAssemblesTheAgent(t *testing.T) {
 	run(t, a, "hello")
 
 	sections := a.State().Sections()
-	require.Len(t, sections, 2)
+	require.Len(t, sections, 3)
 	assert.Equal(t, ai.Section{Name: harness.SystemSection, Text: "You are a test agent."}, sections[0])
 	assert.Equal(t, "skills", sections[1].Name)
 	wantSkills := "## Skills\n\n" +
 		"A skill is a set of instructions that you load with the `skill` tool.\n\n" +
 		"- deploy: Deploy the service."
-	assert.Equal(t, wantSkills, sections[1].Text, "the list holds no rules, because the host gives them")
+	assert.Equal(t, wantSkills, sections[1].Text, "the list holds no rules")
+	assert.Equal(t, resolve.SkillRulesSection, sections[2].Name)
 	assert.Equal(t, []string{"skill", "echo"}, toolNames(a), "the order of the tool list")
 	assert.Equal(t, []string{"one"}, p.called())
 }
@@ -253,9 +255,10 @@ func TestStartUpdatesTheSkillsSection(t *testing.T) {
 			}
 		}
 	}
-	require.Len(t, changes, 2, "a resumed session with the same skills writes no change")
+	require.Len(t, changes, 3, "a resumed session with the same skills writes no change")
 	assert.Contains(t, changes[0], "Deploy the service.")
-	assert.Contains(t, changes[1], "Deploy with the release script.")
+	assert.Equal(t, resolve.SkillRulesPrompt, changes[1])
+	assert.Contains(t, changes[2], "Deploy with the release script.")
 }
 
 func TestStartKeepsTheSpecOfTheSession(t *testing.T) {
