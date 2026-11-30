@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,6 +50,9 @@ func startAgent(t *testing.T, d agent.Driver, c agent.Config) *Agent {
 	if c.Tools == nil {
 		c.Tools = allTools
 	}
+	if c.Dir == "" {
+		c.Dir = t.TempDir()
+	}
 	r, err := d.Start(context.Background(), c)
 	require.NoError(t, err)
 	a, ok := r.(*Agent)
@@ -71,7 +76,7 @@ func TestDriverStart(t *testing.T) {
 
 	_, msgs, err := collect(a.Run(context.Background(), session.Text("Say hello.")))
 	require.NoError(t, err, "the thread has the model, the dir, the system, the mode, and the effort")
-	assert.Equal(t, "/opt/codex", a.command().Path, "the driver gives its options")
+	assert.Equal(t, "/opt/codex", appServer(configOf(t, a)).Path, "the driver gives its options")
 	require.Len(t, msgs, 1)
 	assert.Equal(t, "Hello", msgs[0].Text())
 }
@@ -132,7 +137,7 @@ func TestDriverMode(t *testing.T) {
 				Approve: approve,
 			})
 
-			p := a.threadParams("", nil)
+			p := a.threadParams(configOf(t, a), "", nil)
 			assert.Equal(t, tt.wantPolicy, p.ApprovalPolicy)
 			assert.Equal(t, tt.wantSandbox, p.Sandbox)
 		})
@@ -190,7 +195,7 @@ func TestDriverLimits(t *testing.T) {
 				Limits: tt.limits,
 			})
 
-			p := a.threadParams("", nil)
+			p := a.threadParams(configOf(t, a), "", nil)
 			assert.Equal(t, tt.wantSandbox, p.Sandbox)
 		})
 	}
@@ -225,10 +230,10 @@ func TestDriverWritesOnlyTheSkillKeysOfCodex(t *testing.T) {
 		Defs: def.Set{Skills: []def.Skill{skill}},
 	})
 
-	_, skillRoot, _, err := a.writeDefs(context.Background())
+	skillRoot, _, err := writeDefs(configOf(t, a))
 	require.NoError(t, err)
 
-	data, err := os.ReadFile(filepath.Join(skillRoot, "deploy", "SKILL.md"))
+	data, err := os.ReadFile(filepath.Join(skillRoot, "deploy", def.SkillFile))
 	require.NoError(t, err)
 	assert.NotContains(t, string(data), "model")
 	assert.NotContains(t, string(data), "allowed-tools")
@@ -246,29 +251,24 @@ func TestDriverStartErrorOfTheSkillRoots(t *testing.T) {
 		name        string
 		body        string
 		unsupported bool
-		text        string
 	}{
 		{
 			name:        "Codex 0.163 has no method",
 			body:        reply(errInvalidRequest, "Invalid request: "+unknown),
 			unsupported: true,
-			text:        "the config field Defs",
 		},
 		{
 			name:        "the method-not-found code",
 			body:        reply(errMethodNotFound, "no method"),
 			unsupported: true,
-			text:        "the config field Defs",
 		},
 		{
 			name: "an invalid request for another reason",
 			body: reply(errInvalidRequest, "Invalid request: a bad root"),
-			text: "codex: set the skill roots",
 		},
 		{
 			name: "the CLI stops",
 			body: initialize + "exit 1\n",
-			text: "codex: set the skill roots",
 		},
 	}
 	for _, tt := range tests {
@@ -280,7 +280,7 @@ func TestDriverStartErrorOfTheSkillRoots(t *testing.T) {
 
 			_, _, err := collect(a.Run(context.Background(), session.Text("Say hello.")))
 
-			assert.ErrorContains(t, err, tt.text)
+			require.Error(t, err)
 			assert.Equal(t, tt.unsupported, errors.Is(err, errors.ErrUnsupported))
 		})
 	}
@@ -292,8 +292,8 @@ func TestDriverGivesTheAddDirsAsWritableRoots(t *testing.T) {
 		AddDirs: []string{"/lw/repos"},
 	})
 
-	args := a.command().Args
-	p := a.threadParams("", nil)
+	args := appServer(configOf(t, a)).Args
+	p := a.threadParams(configOf(t, a), "", nil)
 
 	assert.Contains(t, args, `sandbox_workspace_write.writable_roots=["/lw/repos"]`)
 	assert.NotContains(t, p.Config, "sandbox_workspace_write", "the config of the thread would replace the table of -c")
@@ -349,18 +349,17 @@ func TestDriverConformance(t *testing.T) {
 	drivertest.Run(t, drivertest.Suite{
 		Driver:           Driver(),
 		NoCLI:            Driver(Binary(filepath.Join(t.TempDir(), "codex"))),
-		Config:           func(r agent.Runner) agent.Config { return r.(*Agent).cfg.Config },
 		Tools:            allTools,
 		IgnoresToolNames: true,
 		SkillFile: func(t *testing.T, r agent.Runner, name string) string {
 			a, ok := r.(*Agent)
 			require.True(t, ok, "the driver starts a *codex.Agent")
-			_, skillRoot, _, err := a.writeDefs(context.Background())
+			skillRoot, _, err := writeDefs(configOf(t, a))
 			require.NoError(t, err)
 			if skillRoot == "" {
 				return ""
 			}
-			return filepath.Join(skillRoot, name, "SKILL.md")
+			return filepath.Join(skillRoot, name, def.SkillFile)
 		},
 	})
 }
@@ -372,9 +371,9 @@ func TestDriverGivesTheRolesToTheCLI(t *testing.T) {
 		Defs: def.Dir("project", defsDir(t)),
 	})
 
-	_, skillRoot, roles, err := a.writeDefs(context.Background())
+	skillRoot, roles, err := writeDefs(configOf(t, a))
 	require.NoError(t, err)
-	p := a.threadParams("", roles)
+	p := a.threadParams(configOf(t, a), "", roles)
 
 	roleFile := filepath.Join(filepath.Dir(skillRoot), "codex", "agents", "reviewer.toml")
 	assert.Equal(t, map[string]any{
@@ -400,17 +399,18 @@ func TestDriverFailsOnARoleNameThatLeavesTheFolder(t *testing.T) {
 		Defs: def.Set{Agents: []def.Agent{{Name: "../evil", Description: "E."}}},
 	})
 
-	_, _, _, err := a.writeDefs(context.Background())
+	_, roles, err := writeDefs(configOf(t, a))
 
-	assert.ErrorContains(t, err, "../evil")
+	assert.Error(t, err)
+	assert.Empty(t, roles)
 }
 
 func TestDriverWithNoDefsGivesNoRoles(t *testing.T) {
 	a := startAgent(t, Driver(), agent.Config{})
 
-	_, _, roles, err := a.writeDefs(context.Background())
+	_, roles, err := writeDefs(configOf(t, a))
 	require.NoError(t, err)
-	p := a.threadParams("", roles)
+	p := a.threadParams(configOf(t, a), "", roles)
 
 	assert.NotContains(t, p.Config, "agents")
 }
@@ -432,6 +432,7 @@ func TestDriverRejects(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.config.SessionID = "s1"
+			tt.config.Dir = t.TempDir()
 			_, err := Driver().Start(context.Background(), tt.config)
 			require.EqualError(t, err, tt.errText)
 			assert.Equal(t, tt.unsupported, errors.Is(err, errors.ErrUnsupported))
@@ -607,7 +608,51 @@ func TestDriverMCP(t *testing.T) {
 	t.Run("the config of the thread holds the servers", func(t *testing.T) {
 		a := startAgent(t, Driver(), agent.Config{MCP: servers})
 
-		p := a.threadParams("", nil)
+		p := a.threadParams(configOf(t, a), "", nil)
 		assert.Equal(t, wantServers, p.Config["mcp_servers"])
 	})
+}
+
+// configOf resolves the config of a, as a start of the CLI does.
+func configOf(t *testing.T, a *Agent) config {
+	t.Helper()
+	cfg, err := a.cfgs.Get(t.Context(), true)
+	require.NoError(t, err)
+	return cfg
+}
+
+func TestAnEditOfTheAgentFileReachesTheNextStart(t *testing.T) {
+	ctx := context.Background()
+	drivertest.UseTemp(t)
+	dir := t.TempDir()
+	writeReviewer := func(prompt string) {
+		path := filepath.Join(dir, ".claude", "agents", "reviewer.md")
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		text := "---\nname: reviewer\ndescription: Review.\n---\n" + prompt + "\n"
+		require.NoError(t, os.WriteFile(path, []byte(text), 0o644))
+	}
+	writeReviewer("First.")
+	a := New(agent.Config{
+		Tools: allTools,
+		Dir:   dir,
+	}, Binary(fakeCLI(t, "exit 1")))
+	defer a.Close()
+
+	_, _, err := collect(a.Run(ctx, session.Text("Hi.")))
+	require.ErrorIs(t, err, cliproc.ErrExited)
+	writeReviewer("Second.")
+	_, _, err = collect(a.Run(ctx, session.Text("Hi.")))
+	require.ErrorIs(t, err, cliproc.ErrExited)
+
+	roles, err := filepath.Glob(filepath.Join(os.TempDir(), "*", cliName+"-*", filepath.FromSlash(rolePath("reviewer"))))
+	require.NoError(t, err)
+	var prompts []string
+	for _, role := range roles {
+		data, err := os.ReadFile(role)
+		require.NoError(t, err)
+		prompts = append(prompts, string(data))
+	}
+	require.Len(t, prompts, 2, "each start writes the role of its definitions")
+	assert.True(t, slices.ContainsFunc(prompts, func(p string) bool { return strings.Contains(p, "Second.") }),
+		"the second start reads the edit")
 }

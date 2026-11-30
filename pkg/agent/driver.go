@@ -57,23 +57,38 @@ type Config struct {
 	// start of the conversation stays the same for the cache. If it is
 	// nil, the agent adds no prompt.
 	Sections SystemFunc
-	// Defs gives the instructions, the skills, and the agents of the
-	// agent. Each driver gets the same skills and agents. Only the
-	// harness reads the instructions. If Defs is nil, the agent has no
-	// definitions.
+	// Defs gives the skills and the agents of the caller. Each driver
+	// loads [def.ForDir] of Defs, Dir, and DefsDirs: Defs, then the
+	// folders of DefsDirs in the repository of Dir, so each driver gets
+	// the same skills and agents. If Defs is nil, the agent gets only
+	// the definitions of the repository.
 	Defs def.Source
+	// DefsDirs names the folders of agents and skills that each folder
+	// of the repository of Dir holds, such as ".agents" and ".claude".
+	// A later name wins a name clash. If DefsDirs is nil, the driver
+	// reads ".claude", as Claude Code does.
+	DefsDirs []string
 	// Agent names the agent file in Defs that the agent runs. The file
 	// fills each empty field of Effort, a nil ToolNames, and Mode, which
 	// it can only make stricter. Its disallowed tools go after Deny,
 	// its skills go after Skills, and its prompt is a section before
-	// the sections of Sections. Each start of the agent reads the file
-	// again. A name that Defs does not have fails the start. The
-	// driver does not take the model of the file, because the caller
-	// picked the driver with Spec.
+	// the sections of Sections. Its maxTurns key limits each run on the
+	// harness and on Claude Code.
+	//
+	// Codex has no turn limit, so it does not apply maxTurns. Codex runs
+	// no hook, and it asks Approve only for a call that its approval
+	// policy does not trust. So on Codex, a disallowedTools entry with
+	// content applies only to a call that asks for approval.
+	//
+	// The harness reads the file at each start of the agent, and a CLI
+	// driver reads it at each start of its CLI. An edit of the file then
+	// reaches the next start. A name that the definitions do not have
+	// fails the start. The driver does not take the model of the file,
+	// because the caller picked the driver with Spec.
 	Agent string
 	// Skills names the skills to preload. Each driver adds the body of
 	// each skill to the prompt, after the prompt of the agent file. A
-	// name that Defs does not have fails the start.
+	// name that the definitions do not have fails the start.
 	Skills []string
 	// Effort is the thinking level of each model call. If it is empty,
 	// the driver keeps the default of the model.

@@ -20,7 +20,7 @@ import (
 // start of the request stays cached. An edit of the skill reaches the
 // next assembly.
 func (a *Assembly) slashSkills() agent.Hook {
-	set := a.defs
+	set := a.plan.Set
 	return agent.BeforeCall(func(_ context.Context, _ agent.State, r agent.Request) (agent.Request, error) {
 		var msgs []ai.Message
 		for i, m := range r.Messages {
@@ -59,8 +59,7 @@ func withSkillBody(m ai.Message, set def.Set) (ai.Message, bool) {
 		return m, false
 	}
 	s, _ := set.Skill(name)
-	s.Body = skillBody(s)
-	body := ai.Text{Text: resolve.SkillText(s)}
+	body := ai.Text{Text: resolve.SkillText(s, skillFolder(s))}
 	m.Content = slices.Insert(slices.Clone(m.Content), at, ai.Content(body))
 	return m, true
 }

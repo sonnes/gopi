@@ -17,11 +17,15 @@
 // ask_user_question asks on the terminal.
 //
 // gopi runs the agent in a session of package host, and package harness
-// is the driver. The agent gets the CLAUDE.md and AGENTS.md files, the
-// skills, and the subagents of each --dir folder, lowest first. Without
-// --dir, it gets those of ~/.claude, <root>/.claude, and <root>. --agent
-// names an agent file of those folders. The file fills the flags that
-// are unset, and its prompt goes in the system prompt.
+// is the driver. --defs-dirs names the folders of definitions, .claude
+// by default. The agent gets the skills and the subagents of ~/<name>
+// for each name, then those of each --dir folder, lowest first, then
+// those of <name> in the repository of the root, as [def.ForDir] gives
+// them. The harness gives the model the CLAUDE.md and AGENTS.md files
+// of ~/<name> for each name, then those of the repository. --agent
+// names an agent file of those folders.
+// The file fills the flags that are unset, and its prompt goes in the
+// system prompt.
 //
 // Each tool call obeys --permission-mode and the --allow and --deny
 // rules. A call that needs an approval asks on the terminal. The answer
@@ -100,15 +104,6 @@ const prompt = "> "
 // always sends agent_end with its error, so main exits with no message.
 var errShown = errors.New("the run failed")
 
-// instructionFiles are the instruction files that gopi reads in each
-// folder, in order: the file of Claude Code, then the file of the other
-// agents.
-var instructionFiles = []string{"CLAUDE.md", "AGENTS.md"}
-
-// claudeDir is the folder of Claude Code, with agents/ and skills/,
-// that gopi reads without --dir.
-const claudeDir = ".claude"
-
 // options holds the flags of gopi.
 type options struct {
 	// model is the model spec. Empty means the first model of the
@@ -135,9 +130,11 @@ type options struct {
 	// allow and deny are the permission rules of the tool calls.
 	allow []string
 	deny  []string
-	// dirs are the folders of the definitions, lowest first. Empty
-	// means the folders of [defDirs].
+	// dirs are the folders of more definitions, lowest first.
 	dirs []string
+	// defsDirs names the folders of definitions in the home folder and
+	// in each folder of the repository, lowest first.
+	defsDirs []string
 	// agent names an agent file in the dirs. Empty means no agent file.
 	agent string
 }
@@ -213,7 +210,11 @@ func rootCommand() *cli.Command {
 			},
 			&cli.StringSliceFlag{
 				Name:  "dir",
-				Usage: "a folder with agents/, skills/, CLAUDE.md, and AGENTS.md. Give the flag again to add a folder. A later folder wins for a name. If unset, gopi reads ~/.claude, <root>/.claude, and <root>",
+				Usage: "a folder with agents/ and skills/. Give the flag again to add a folder. A later folder wins for a name, and the --defs-dirs folders of the repository of the root win over each folder",
+			},
+			&cli.StringSliceFlag{
+				Name:  "defs-dirs",
+				Usage: "the folders with agents/, skills/, CLAUDE.md, and AGENTS.md, such as .agents,.claude. The default is .claude. gopi reads each in the home folder and in each folder of the repository of the root. A later folder wins for a name",
 			},
 			&cli.StringFlag{
 				Name:  "agent",
@@ -244,6 +245,7 @@ func rootCommand() *cli.Command {
 				allow:     c.StringSlice("allow"),
 				deny:      c.StringSlice("deny"),
 				dirs:      c.StringSlice("dir"),
+				defsDirs:  c.StringSlice("defs-dirs"),
 				agent:     c.String("agent"),
 			}
 			if c.IsSet("tools") {
@@ -338,6 +340,9 @@ func run(ctx context.Context, o options, args []string) error {
 // gopi.
 func openHost(ctx context.Context, o options, m models, tools []tool.Tool) (*host.Host, error) {
 	hopts := []harness.Option{harness.Catalog(m.cat)}
+	for _, dir := range userDirs(o) {
+		hopts = append(hopts, harness.AgentsFiles(harness.AgentsFilePaths(dir)...))
+	}
 	if o.fence {
 		hopts = append(hopts, harness.Fence())
 	}
@@ -505,48 +510,35 @@ func setString(c *cli.Command, name string) string {
 	return c.String(name)
 }
 
-// The scopes of the definitions of [defs].
-const (
-	userScope    = "user"
-	projectScope = "project"
-)
+// userScope is the scope of the definitions of the home folder.
+const userScope = "user"
 
-// defs returns the definitions of the folders of [defDirs], lowest
-// first. The folder of Claude Code in home has the user scope, and the
-// other folders have the project scope.
-func defs(o options) def.Source {
+// userDirs returns ~/<name> for each name of --defs-dirs, in order, or
+// nil if the home folder is unknown.
+func userDirs(o options) []string {
 	home, err := os.UserHomeDir()
-	if err != nil {
-		home = ""
+	if err != nil || home == "" {
+		return nil
 	}
-	userDir := ""
-	if home != "" {
-		userDir = filepath.Join(home, claudeDir)
+	var out []string
+	for _, name := range def.DirNames(o.defsDirs) {
+		out = append(out, filepath.Join(home, name))
 	}
-	dirs := defDirs(o, home)
-	sources := make([]def.Source, len(dirs))
-	for i, d := range dirs {
-		scope := projectScope
-		if d == userDir {
-			scope = userScope
-		}
-		sources[i] = def.Dir(scope, d, def.InstructionFiles(instructionFiles...))
-	}
-	return def.Layers(sources...)
+	return out
 }
 
-// defDirs returns the folders of the definitions: the --dir flags, or
-// the folders of Claude Code in home and in the root, then the root. An
-// empty home adds no folder.
-func defDirs(o options, home string) []string {
-	if len(o.dirs) > 0 {
-		return o.dirs
+// defs returns the definitions of gopi, lowest first: the folders of
+// [userDirs], then the --dir folders. Each driver puts the repository
+// of the root after them, as [def.ForDir] gives it.
+func defs(o options) def.Source {
+	var sources []def.Source
+	for _, dir := range userDirs(o) {
+		sources = append(sources, def.Dir(userScope, dir))
 	}
-	var dirs []string
-	if home != "" {
-		dirs = append(dirs, filepath.Join(home, claudeDir))
+	for _, d := range o.dirs {
+		sources = append(sources, def.Dir(def.RepoScope, d))
 	}
-	return append(dirs, filepath.Join(o.root, claudeDir), o.root)
+	return def.Layers(sources...)
 }
 
 // newTools returns the tools of gopi that names keeps, as [tool.Select]

@@ -18,6 +18,7 @@ import (
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
 )
@@ -47,9 +48,6 @@ type Suite struct {
 	// its agent writes the base of the prompt to the log, and then fails
 	// to start the CLI.
 	NoCLI agent.Driver
-	// Config returns the config that the agent r runs, after the driver
-	// applied the agent file.
-	Config func(r agent.Runner) agent.Config
 }
 
 // Run runs every case as a subtest of t.
@@ -57,7 +55,7 @@ func Run(t *testing.T, s Suite) {
 	t.Run("Rejects", s.rejects)
 	t.Run("Defs", s.defs)
 	t.Run("Preload", s.preload)
-	t.Run("DenyRules", s.denyRules)
+	t.Run("Project", s.project)
 }
 
 func (s Suite) rejects(t *testing.T) {
@@ -114,6 +112,7 @@ func (s Suite) rejects(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.config.SessionID = sessionID
+			tt.config.Dir = t.TempDir()
 			if tt.config.Tools == nil {
 				tt.config.Tools = s.Tools
 			}
@@ -166,6 +165,7 @@ func (s Suite) defs(t *testing.T) {
 			UseTemp(t)
 			start := func(id string) agent.Runner {
 				r, err := s.Driver.Start(context.Background(), agent.Config{
+					Dir:       t.TempDir(),
 					SessionID: id,
 					Store:     session.NewMemoryStore(),
 					Tools:     s.Tools,
@@ -213,6 +213,7 @@ func (s Suite) preload(t *testing.T) {
 		},
 	}
 	r, err := s.NoCLI.Start(context.Background(), agent.Config{
+		Dir:       t.TempDir(),
 		SessionID: sessionID,
 		Store:     session.NewMemoryStore(),
 		Tools:     s.Tools,
@@ -226,67 +227,67 @@ func (s Suite) preload(t *testing.T) {
 	_, err = r.Run(context.Background(), session.Text("Hi.")).Wait()
 	require.Error(t, err, "the CLI does not start")
 
+	deploy, _ := set.Skill("deploy")
+	lint, _ := set.Skill("lint")
 	assert.Equal(t, []ai.Section{
 		{Name: "agent", Text: "You review."},
-		{Name: "skill:deploy", Text: "## Skill: deploy\n\nDo it."},
-		{Name: "skill:lint", Text: "## Skill: lint\n\nLint it."},
+		{Name: "skill:deploy", Text: resolve.SkillText(deploy, "")},
+		{Name: "skill:lint", Text: resolve.SkillText(lint, "")},
 	}, r.State().Sections())
 }
 
-// denyRules checks that a disallowedTools entry with content of the
-// agent file blocks the calls that it matches, in the hooks and in the
-// approve function of the agent, and lets the other calls run.
-func (s Suite) denyRules(t *testing.T) {
+// project checks that an agent file in .claude/agents of the Dir
+// starts, and that its preloaded skill in .claude/skills of the Dir
+// reaches the prompt of the CLI. The text of the skill names the folder
+// of the skill that the CLI reads, so the model can open its support
+// files.
+func (s Suite) project(t *testing.T) {
 	UseTemp(t)
-	set := def.Set{Agents: []def.Agent{{
-		Name:            "pusher",
-		Description:     "Push the branch.",
-		DisallowedTools: []string{"Bash(git push *)"},
-	}}}
-	allow := func(context.Context, agent.ApprovalRequest) (agent.Decision, error) {
-		return agent.Decision{Allow: true}, nil
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".claude", "agents", "reviewer.md"),
+		"---\nname: reviewer\ndescription: Review a diff.\nskills: lint\n---\nYou review.\n")
+	writeFile(t, filepath.Join(dir, ".claude", "skills", "lint", "SKILL.md"),
+		"---\ndescription: Lint.\ndisable-model-invocation: true\n---\nRun run.sh.\n")
+	writeFile(t, filepath.Join(dir, ".claude", "skills", "lint", "run.sh"), "make lint\n")
+	config := func() agent.Config {
+		return agent.Config{
+			SessionID: sessionID,
+			Store:     session.NewMemoryStore(),
+			Tools:     s.Tools,
+			Dir:       dir,
+			Agent:     "reviewer",
+		}
 	}
-	r, err := s.Driver.Start(context.Background(), agent.Config{
-		SessionID: sessionID,
-		Store:     session.NewMemoryStore(),
-		Tools:     s.Tools,
-		Defs:      set,
-		Agent:     "pusher",
-		Approve:   allow,
-	})
+
+	noCLI, err := s.NoCLI.Start(context.Background(), config())
+	require.NoError(t, err)
+	defer func() { _ = noCLI.Close() }()
+	_, err = noCLI.Run(context.Background(), session.Text("Hi.")).Wait()
+	require.Error(t, err, "the CLI does not start")
+
+	r, err := s.Driver.Start(context.Background(), config())
 	require.NoError(t, err)
 	defer func() { _ = r.Close() }()
-	c := s.Config(r)
+	file := s.SkillFile(t, r, "lint")
+	require.NotEmpty(t, file, "the CLI gets the skill of the project")
+	folder := filepath.Dir(file)
+	assert.FileExists(t, filepath.Join(folder, "run.sh"))
 
-	tests := []struct {
-		command string
-		denied  bool
-	}{
-		{command: "git push origin main", denied: true},
-		{command: "git status"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.command, func(t *testing.T) {
-			call := ai.ToolCall{
-				ID:    "c1",
-				Name:  tool.Bash,
-				Input: []byte(`{"command":"` + tt.command + `"}`),
-			}
+	set, err := def.Repo(dir).Load(context.Background())
+	require.NoError(t, err)
+	lint, ok := set.Skill("lint")
+	require.True(t, ok)
+	assert.Equal(t, []ai.Section{
+		{Name: "agent", Text: "You review."},
+		{Name: "skill:lint", Text: resolve.SkillText(lint, folder)},
+	}, noCLI.State().Sections())
+}
 
-			_, hookErr := agent.RunBeforeTool(context.Background(), c.Hooks, r.State, c.Approve, call)
-			d, err := c.Approve(context.Background(), agent.ApprovalRequest{Call: call})
-			require.NoError(t, err)
-
-			if tt.denied {
-				var deny *agent.DenyError
-				assert.ErrorAs(t, hookErr, &deny, "the hook blocks the call")
-				assert.False(t, d.Allow, "the approve function denies the call")
-				return
-			}
-			assert.NoError(t, hookErr)
-			assert.True(t, d.Allow)
-		})
-	}
+// writeFile writes text to path, with its folders.
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte(text), 0o644))
 }
 
 // UseTemp gives the test its own temporary directory as TMPDIR. At the

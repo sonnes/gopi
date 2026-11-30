@@ -100,7 +100,7 @@ func TestCompactThatFails(t *testing.T) {
 func TestAutoCompactGoesInTheThreadConfig(t *testing.T) {
 	a := newAgent(t, agent.Config{AutoCompact: 300000})
 
-	p := a.threadParams("", nil)
+	p := a.threadParams(configOf(t, a), "", nil)
 
 	assert.Equal(t, 300000, p.Config["model_auto_compact_token_limit"])
 }

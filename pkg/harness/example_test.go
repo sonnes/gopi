@@ -29,8 +29,8 @@ func (done) StreamText(context.Context, ai.Model, []ai.Message, ai.Options) *ai.
 }
 
 // A harness assembles a coding agent from its options and the config of
-// a session. Start reads the definitions of the folder on each call, and
-// the session keeps its model.
+// a session. Start reads the .claude folder and the agents files of the
+// project of Dir on each call, and the session keeps its model.
 func Example() {
 	ctx := context.Background()
 	cat := catalog.New()
@@ -44,14 +44,6 @@ func Example() {
 
 	h := harness.New(
 		harness.Catalog(cat),
-		harness.Defs(def.Layers(
-			def.Dir("project", dir),
-			def.Set{Agents: []def.Agent{{
-				Name:        "reviewer",
-				Description: "Review a diff.",
-				Prompt:      "You review code.",
-			}}},
-		)),
 		harness.Toolset(harness.Tools(
 			harness.Sandboxed(bash.New),
 			harness.Sandboxed(read.New),
@@ -65,11 +57,18 @@ func Example() {
 		SessionID: "fix-login",
 		Spec:      "fake/one",
 		Dir:       dir,
-		Defs: def.Set{Skills: []def.Skill{{
-			Name:        "deploy",
-			Description: "Deploy the service.",
-			Body:        "Run make deploy.",
-		}}},
+		Defs: def.Set{
+			Skills: []def.Skill{{
+				Name:        "deploy",
+				Description: "Deploy the service.",
+				Body:        "Run make deploy.",
+			}},
+			Agents: []def.Agent{{
+				Name:        "reviewer",
+				Description: "Review a diff.",
+				Prompt:      "You review code.",
+			}},
+		},
 		Mode: permission.AcceptEdits,
 		Deny: []string{"bash(git push *)"},
 	})

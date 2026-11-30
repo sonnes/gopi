@@ -62,8 +62,8 @@ func posted(msgs []ai.Message) bool {
 }
 
 // CodingAgent is the preview of the harness band: a coding agent from
-// the AGENTS.md files and the definitions of its folders, and the
-// config of one session. Each option is one part, so a caller can
+// the user folder in the Defs, the AGENTS.md files and the .claude
+// folders of its repository, and the config of one session. Each option is one part, so a caller can
 // change one part and keep the others.
 func CodingAgent(
 	ctx context.Context,
@@ -81,13 +81,10 @@ func CodingAgent(
 		return nil, err
 	}
 
+	user := filepath.Join(home, ".claude")
 	h := harness.New(
 		harness.Catalog(cat),
-		harness.Defs(def.Layers(
-			def.Dir("user", filepath.Join(home, ".agents")),
-			def.Dir("project", filepath.Join(repo, ".agents")),
-			def.Dir("project", repo),
-		)),
+		harness.AgentsFiles(filepath.Join(user, "CLAUDE.md")),
 		harness.Toolset(harness.Tools(deploy)),
 		harness.Allow("bash(go test *)"),
 	)
@@ -97,6 +94,7 @@ func CodingAgent(
 		Store:     store,
 		Spec:      "openrouter/z-ai/glm-5.3",
 		Dir:       repo,
+		Defs:      def.Dir("user", user),
 		Effort:    ai.ThinkingHigh,
 		Mode:      permission.AcceptEdits,
 		Deny:      []string{"bash(git push *)"},

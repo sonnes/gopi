@@ -123,9 +123,11 @@ func Tools(ts ...tool.Tool) Option {
 // Defs sets the source of the agents and the skills of each session.
 // The host passes src to each driver, and never loads it. The driver
 // loads it at each start of an agent, so an edit of a definition
-// reaches the next start. [Config.Agent] names an agent of src. A
-// source is code, so the config value of a session cannot keep it.
-// Without Defs, a session has no definitions.
+// reaches the next start. Each driver puts the folders of
+// [Config.DefsDirs] in the repository of the Dir of a session after
+// src, as [def.ForDir] gives them. A source is code, so the config value
+// of a session cannot keep it. Without Defs, a session has only the
+// definitions of its repository.
 func Defs(src def.Source) Option {
 	return func(h *Host) { h.defs = src }
 }
@@ -229,10 +231,12 @@ type Config struct {
 	// ID is the ID of the session. If it is empty, Create makes a new
 	// ID with the function of [IDs].
 	ID string `json:"id,omitempty"`
-	// Agent names an agent file in [Defs]. The driver applies the file
-	// at each start of the agent, as [agent.Config.Agent] says, so an
-	// edit of the file reaches the next start. The host does not read
-	// the file: a name that Defs does not have fails the first run.
+	// Agent names an agent file in [Defs] or in the folders of DefsDirs
+	// in the repository of Dir. The driver applies the file at each
+	// start of the agent, as [agent.Config.Agent] says, so an edit of
+	// the file reaches the next start. The host does not read the file:
+	// a name that the definitions do not have fails the start of the
+	// agent. Create starts the agent, so Create returns that error.
 	Agent string `json:"agent,omitempty"`
 	// Model is the model spec, such as "claude-code/claude-opus-5-5".
 	// It picks the driver, so it is required, also with an Agent. The
@@ -250,8 +254,12 @@ type Config struct {
 	// AddDirs are folders outside Dir that the agent can read and write,
 	// as it does Dir. The mode still decides which calls ask first.
 	AddDirs []string `json:"add_dirs,omitempty"`
-	// Skills names the skills to preload. A name that [Defs] does not
-	// have fails the first run.
+	// DefsDirs names the folders of agents and skills in each folder of
+	// the repository of Dir, as [agent.Config.DefsDirs] says. If it is
+	// nil, the driver reads .claude.
+	DefsDirs []string `json:"defs_dirs,omitempty"`
+	// Skills names the skills to preload. A name that the definitions
+	// do not have fails the start of the agent, as for Agent.
 	Skills []string `json:"skills,omitempty"`
 	// ToolNames names the tools of the host that the agent can call, as
 	// the tools key of an agent file does. A name can be a gopi name or a
@@ -291,8 +299,9 @@ type Config struct {
 // that is not a thinking level, an unknown mode, a rule that does not
 // parse, or a name of no tool of the host. Such a config makes no
 // session. Create does not read [Defs], so a bad agent file or skill
-// name fails the start of the agent. If the store has a session with
-// the ID, Create returns [ErrExists].
+// name fails the start of the agent, and Create returns the error of
+// the driver. If the store has a session with the ID, Create returns
+// [ErrExists].
 // If the host closed, Create returns [ErrClosed]. If the driver fails,
 // Create returns its error. The session then stays idle, with
 // [StopError], and the next message starts the agent again.
@@ -330,6 +339,7 @@ func (h *Host) agentConfig(config Config) (agent.Driver, agent.Config, error) {
 		Dir:            config.Dir,
 		AddDirs:        config.AddDirs,
 		Defs:           h.defs,
+		DefsDirs:       config.DefsDirs,
 		Skills:         config.Skills,
 		ToolNames:      config.ToolNames,
 		Deny:           config.Deny,

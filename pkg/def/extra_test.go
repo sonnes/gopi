@@ -1,6 +1,7 @@
 package def_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -59,5 +60,6 @@ func TestExtraFailsOnAValueOfAnotherType(t *testing.T) {
 
 	_, ok, err := e.Read[int]("color")
 	assert.True(t, ok)
-	assert.ErrorContains(t, err, `def: extra key "color"`)
+	var typeErr *json.UnmarshalTypeError
+	assert.ErrorAs(t, err, &typeErr)
 }

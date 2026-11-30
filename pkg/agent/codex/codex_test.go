@@ -533,7 +533,7 @@ func TestRunCountsEachRequestOnce(t *testing.T) {
 func TestRunReadError(t *testing.T) {
 	// The line is 1 byte longer than the limit of a line.
 	body := "read line\nprintf '%67108865s\\n' ''"
-	a := New(agent.Config{Tools: allTools}, Binary(fakeCLI(t, body)))
+	a := New(agent.Config{Dir: t.TempDir(), Tools: allTools}, Binary(fakeCLI(t, body)))
 	defer a.Close()
 
 	_, _, err := collect(a.Run(context.Background(), session.Text("Hi.")))
@@ -941,7 +941,7 @@ func TestRunStderrOnExit(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			a := New(agent.Config{Tools: allTools}, Binary(fakeCLI(t, tt.body)))
+			a := New(agent.Config{Dir: t.TempDir(), Tools: allTools}, Binary(fakeCLI(t, tt.body)))
 			defer a.Close()
 
 			_, _, err := collect(a.Run(context.Background(), session.Text("Hi.")))

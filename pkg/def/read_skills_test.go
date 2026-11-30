@@ -81,7 +81,7 @@ func TestSkillsReadsEachSkillFolder(t *testing.T) {
 	deploy := got[0]
 	assert.Equal(t, "Deploy the service.", deploy.Description)
 	assert.Equal(t, "Run scripts/run.sh.", deploy.Body)
-	assert.Equal(t, "skills/deploy/SKILL.md", deploy.Path)
+	assert.Empty(t, deploy.Path, "a skill of FS has no path on disk")
 	assert.Equal(t, "project", deploy.Scope)
 	assert.Nil(t, deploy.Extra)
 
@@ -184,7 +184,6 @@ Run it.
 		Name:        "deploy",
 		Description: "Deploy.",
 		Body:        "Run it.",
-		Path:        "skills/deploy/SKILL.md",
 		AllowedTools: []string{
 			"Bash(git push *)",
 			"Read",
@@ -313,5 +312,5 @@ func TestSkillsFailOnAFileThatCannotBeRead(t *testing.T) {
 	}
 
 	_, err := skillsOf(context.Background(), fsys)
-	assert.Error(t, err)
+	assert.ErrorIs(t, err, fs.ErrPermission)
 }

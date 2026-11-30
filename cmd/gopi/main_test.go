@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -193,34 +194,23 @@ func TestPrintModels(t *testing.T) {
 	}
 }
 
-func TestTheDefinitionFolders(t *testing.T) {
-	tests := []struct {
-		name string
-		dirs []string
-		home string
-		want []string
-	}{
-		{
-			name: "the flags",
-			dirs: []string{"/a", "/b"},
-			home: "/home/ada",
-			want: []string{"/a", "/b"},
-		},
-		{
-			name: "no flag",
-			home: "/home/ada",
-			want: []string{"/home/ada/.claude", "/repo/.claude", "/repo"},
-		},
-		{
-			name: "no flag and no home folder",
-			want: []string{"/repo/.claude", "/repo"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			o := options{root: "/repo", dirs: tt.dirs}
+func TestDefsPutTheDirFlagsAfterTheHomeFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	writeAgent(t, filepath.Join(home, ".claude"), "reviewer", "model: home/a\n")
+	writeAgent(t, filepath.Join(home, ".claude"), "planner", "model: home/b\n")
+	writeAgent(t, dir, "reviewer", "model: dir/a\n")
 
-			assert.Equal(t, tt.want, defDirs(o, tt.home))
-		})
+	set, err := defs(options{dirs: []string{dir}, defsDirs: []string{".claude"}}).Load(t.Context())
+	require.NoError(t, err)
+
+	got := map[string]string{}
+	for _, a := range set.Agents {
+		got[a.Name] = a.Scope + ": " + a.Model
 	}
+	assert.Equal(t, map[string]string{
+		"planner":  "user: home/b",
+		"reviewer": "repo: dir/a",
+	}, got)
 }

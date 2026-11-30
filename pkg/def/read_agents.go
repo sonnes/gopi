@@ -29,7 +29,7 @@ var (
 // set.Errors. If two files give one name, the later file in path order
 // wins.
 func (s fsSource) readAgents(ctx context.Context, set *Set) error {
-	names, err := s.agentFiles()
+	names, err := s.agentFiles(set)
 	if err != nil {
 		return err
 	}
@@ -41,6 +41,9 @@ func (s fsSource) readAgents(ctx context.Context, set *Set) error {
 		}
 
 		data, err := fs.ReadFile(s.fsys, name)
+		if s.linkError(set, name, err) {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("def: read %s: %w", s.path(name), err)
 		}
@@ -53,7 +56,7 @@ func (s fsSource) readAgents(ctx context.Context, set *Set) error {
 			continue
 		}
 		a.Scope = s.scope
-		a.Path = s.path(name)
+		a.Path = s.diskPath(name)
 		agents = append(agents, a)
 	}
 	set.Agents = laterWins(agents, func(a Agent) string { return a.Name })
@@ -61,16 +64,27 @@ func (s fsSource) readAgents(ctx context.Context, set *Set) error {
 }
 
 // agentFiles returns the path of each *.md file under the agents
-// folder, sorted. A folder that does not exist has no files.
-func (s fsSource) agentFiles() ([]string, error) {
+// folder, sorted. A folder that does not exist has no files. A link
+// that [Dir] does not follow goes to set.Errors.
+func (s fsSource) agentFiles(set *Set) ([]string, error) {
 	var names []string
 	walk := func(name string, e fs.DirEntry, err error) error {
 		isMissingRoot := name == agentsDir && errors.Is(err, fs.ErrNotExist)
 		if isMissingRoot {
 			return fs.SkipAll
 		}
+		if s.linkError(set, name, err) {
+			return fs.SkipDir
+		}
 		if err != nil {
 			return fmt.Errorf("def: read %s: %w", s.path(name), err)
+		}
+		if s.badLink(set, name, e) {
+			return nil
+		}
+		// A linked folder under agents can point to a folder above it.
+		if _, ok := e.(linkEntry); ok && e.IsDir() {
+			return fs.SkipDir
 		}
 		if !e.IsDir() && path.Ext(name) == agentExt {
 			names = append(names, name)

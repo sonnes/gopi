@@ -30,9 +30,11 @@ type Assembly struct {
 	// System is the base text that [System] set. A subagent has none,
 	// because its file is its prompt.
 	System string
-	// Instructions holds the instruction texts of the source of [Defs],
-	// then of the Defs of the config, in order.
-	Instructions []def.Instruction
+	// AgentsFiles holds the agents files: the files of [AgentsFiles],
+	// then the CLAUDE.md and AGENTS.md of each folder of
+	// [def.RepoFolders] of Dir and of each folder of DefsDirs in it. A
+	// subagent gets the files of its parent.
+	AgentsFiles []AgentsFile
 	// Tools describes the tools that the model can call, in the order of
 	// [Toolset], then the Tools of the config, then the MCP tools. A
 	// deferred tool is not in the list, because the model cannot call it
@@ -40,8 +42,8 @@ type Assembly struct {
 	Tools []ai.ToolInfo
 	// Skills holds the skills of the sources, merged by name.
 	Skills []def.Skill
-	// Agents holds the subagents, merged by name. A child assembly has
-	// none, so a subagent cannot start a subagent.
+	// Agents holds the subagents, merged by name. The assembly of a
+	// subagent has none, so a subagent cannot start a subagent.
 	Agents []def.Agent
 	// Dir is the folder that the agent works in.
 	Dir string
@@ -52,8 +54,11 @@ type Assembly struct {
 	sessionID string
 	// plan is the config of the call with the agent file applied.
 	plan resolve.Plan
-	// defs holds the merged definitions.
-	defs def.Set
+	// rt is what the harness can do for this assembly.
+	rt planRuntime
+	// userInput reports whether a person writes the input. See
+	// [origin].
+	userInput bool
 	// tools are the tools that go to the agent, deferred or not.
 	tools []tool.Tool
 	// askApprover reports that the ask_user_question tool of the
@@ -65,15 +70,67 @@ type Assembly struct {
 	box sandbox.Sandbox
 }
 
-// skill returns the skill that has the name, and reports whether it
-// exists.
-func (a *Assembly) skill(name string) (def.Skill, bool) {
-	return a.defs.Skill(name)
+// origin is what an assembly starts from. An agent and its subagent
+// differ only in their origin.
+type origin struct {
+	// plan is the config with the agent file applied.
+	plan resolve.Plan
+	// files are the agents files.
+	files []AgentsFile
+	// system is the text of [System].
+	system string
+	// userInput reports whether a person writes the input, so a message
+	// can call a skill with a slash. The model writes the input of a
+	// subagent, and the model must not load a skill that only a user can
+	// call.
+	userInput bool
 }
 
-// agentTool reports if the agent tool binds to the assembly.
-func (a *Assembly) agentTool() bool {
-	return len(a.Agents) > 0 && a.h.child == nil
+// planner returns the origin of an assembly of h in dir. rt is what
+// the harness can do.
+type planner func(ctx context.Context, h *Harness, dir string, rt planRuntime) (origin, error)
+
+// agentOrigin is the planner of [Harness.New] and [Harness.Start]. It
+// reads the agents files of dir, and applies the agent file of the
+// config against [def.ForDir] of the Defs, the Dir, and the DefsDirs of
+// the config.
+func agentOrigin(ctx context.Context, h *Harness, dir string, rt planRuntime) (origin, error) {
+	files, err := h.readAgentsFiles(dir)
+	if err != nil {
+		return origin{}, err
+	}
+	plan, err := resolve.Agent(ctx, h.cfg, rt)
+	if err != nil {
+		return origin{}, fmt.Errorf("harness: %w", err)
+	}
+	return origin{
+		plan:      plan,
+		files:     files,
+		system:    h.system,
+		userInput: true,
+	}, nil
+}
+
+// startSubagent starts the subagent of plan over the session id, or
+// over an unsaved log if id is "". The subagent shares the store and
+// the MCP sessions of a, and gets the agents files of a.
+func (a *Assembly) startSubagent(ctx context.Context, plan resolve.Plan, id string) (*agent.Agent, error) {
+	plan.Config.SessionID = id
+	call, err := a.h.call(plan.Config)
+	if err != nil {
+		return nil, err
+	}
+	files := a.AgentsFiles
+	from := func(context.Context, *Harness, string, planRuntime) (origin, error) {
+		return origin{
+			plan:  plan,
+			files: files,
+		}, nil
+	}
+	if id == "" {
+		return call.newAgent(ctx, from)
+	}
+	return call.start(ctx, from)
 }
 
 // hasTool reports if the assembly has a tool with the name, deferred or
@@ -87,9 +144,9 @@ func (a *Assembly) hasTool(name string) bool {
 	return false
 }
 
-// assemble loads the definitions of h, reads its tools, and fills in an
-// Assembly for the spec of h. id is the ID of the session, or "".
-func (h *Harness) assemble(ctx context.Context, id string) (*Assembly, error) {
+// assemble reads the tools of h, gets the origin from from, and fills
+// in an Assembly. id is the ID of the session, or "".
+func (h *Harness) assemble(ctx context.Context, id string, from planner) (*Assembly, error) {
 	model, err := h.model()
 	if err != nil {
 		return nil, err
@@ -102,29 +159,30 @@ func (h *Harness) assemble(ctx context.Context, id string) (*Assembly, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan, err := h.plan(ctx, read)
+	rt := planRuntime{
+		cat:       h.cat,
+		skillTool: slices.ContainsFunc(read, func(t tool.Tool) bool { return t.Info().Name == tool.Skill }),
+	}
+	o, err := from(ctx, h, dir, rt)
 	if err != nil {
-		return nil, fmt.Errorf("harness: %w", err)
+		return nil, err
 	}
-	h.cfg = plan.Config
-	set := plan.Defs
-	// A subagent gets no agents of its parent.
-	if h.child != nil {
-		set.Agents = nil
-	}
+	h.cfg = o.plan.Config
+	set := o.plan.Set
 
 	asm := &Assembly{
-		Spec:         h.cfg.Spec,
-		Model:        model,
-		System:       h.system,
-		Instructions: set.Instructions,
-		Skills:       set.Skills,
-		Agents:       set.Agents,
-		Dir:          dir,
-		h:            h,
-		sessionID:    id,
-		plan:         plan,
-		defs:         set,
+		Spec:        h.cfg.Spec,
+		Model:       model,
+		System:      o.system,
+		AgentsFiles: o.files,
+		Skills:      set.Skills,
+		Agents:      set.Agents,
+		Dir:         dir,
+		h:           h,
+		sessionID:   id,
+		plan:        o.plan,
+		rt:          rt,
+		userInput:   o.userInput,
 	}
 	asm.tools, err = asm.pickTools(read)
 	if err != nil {
@@ -141,27 +199,7 @@ func (h *Harness) assemble(ctx context.Context, id string) (*Assembly, error) {
 	return asm, nil
 }
 
-// plan returns the plan of the call. read are the tools of the call
-// before the pick. A subagent has the plan that the agent tool made.
-func (h *Harness) plan(ctx context.Context, read []tool.Tool) (resolve.Plan, error) {
-	if h.child != nil {
-		p := h.child.plan
-		p.Config = h.cfg
-		return p, nil
-	}
-	cfg := h.cfg
-	cfg.Defs = h.defs
-	if h.cfg.Defs != nil {
-		cfg.Defs = def.Layers(h.defs, h.cfg.Defs)
-	}
-	rt := planRuntime{
-		cat:       h.cat,
-		skillTool: slices.ContainsFunc(read, func(t tool.Tool) bool { return t.Info().Name == tool.Skill }),
-	}
-	return resolve.Agent(ctx, cfg, rt)
-}
-
-// planRuntime is the [resolve.Runtime] of the harness.
+// planRuntime is the [resolve.SubagentRuntime] of the harness.
 type planRuntime struct {
 	cat       *catalog.Catalog
 	skillTool bool
@@ -177,6 +215,19 @@ func (r planRuntime) CanRun(model string) bool {
 }
 
 func (r planRuntime) SkillTool() bool { return r.skillTool }
+
+func (r planRuntime) SkillFolder(_ def.Set, s def.Skill) (string, error) {
+	return skillFolder(s), nil
+}
+
+// skillFolder returns the folder of the SKILL.md of s, or "" for a
+// skill with no Path, such as a skill in code.
+func skillFolder(s def.Skill) string {
+	if s.Path == "" {
+		return ""
+	}
+	return filepath.Dir(s.Path)
+}
 
 // model returns the model of the spec of h in its catalog.
 func (h *Harness) model() (ai.Model, error) {
@@ -315,9 +366,7 @@ func (a *Assembly) prepare() (ai.LanguageModel, []agent.Option, error) {
 	if a.plan.MaxTurns > 0 {
 		opts = append(opts, agent.Hooks(agent.MaxTurns(a.plan.MaxTurns)))
 	}
-	// Only a user writes the input of a parent. A subagent gets the
-	// text of the model, and the model cannot load a skill this way.
-	if a.h.child == nil && len(a.Skills) > 0 {
+	if a.userInput && len(a.Skills) > 0 {
 		opts = append(opts, agent.Hooks(a.slashSkills()))
 	}
 	opts = append(opts, a.h.agentOpts...)

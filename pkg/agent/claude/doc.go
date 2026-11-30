@@ -95,22 +95,29 @@
 //     the background, wrapped as in a run. Without Idle, the agent drops
 //     them, and the log of each child still gets its messages. The
 //     agent calls Wake when the CLI starts a turn between runs.
-//   - The agent loads Defs and writes the skills and the agents to a
-//     read-only folder in [os.TempDir] at each start of the CLI, and
-//     gives the folder to the CLI with --add-dir. The hash of the files
-//     names the folder, so sessions with the same definitions share it,
-//     and an edit reaches the next process. No session removes the
-//     folder. A folder that no start used for 7 days goes away. The agent
-//     applies the agent file of Agent and the skills of Skills with
-//     the rules of docs/concepts/def/agent-file.md: their text goes in
-//     the sections. A name of Agent or Skills that Defs does not have
-//     fails [Durable]. A
-//     skill name or an agent name with a slash fails the start of the
-//     CLI, because the name is a file name. The agent does not read the
-//     instructions of Defs. The CLI also keeps the skills and the agents
-//     of its own folders. A subagent gets the model ID of its spec only if the
-//     spec has the account of Spec. Each other model of a file gives
-//     the subagent the model of the parent.
+//   - At each start of the CLI, the agent loads [def.ForDir] of Defs,
+//     Dir, and DefsDirs: Defs, then the folders of DefsDirs in the
+//     repository. It
+//     writes the whole set to a read-only folder in [os.TempDir], and
+//     gives the folder to the CLI with --add-dir. So an edit of a
+//     definition file reaches the next start of the CLI. A run on a CLI
+//     that runs keeps the definitions of its start. The hash of the
+//     files names the folder, so sessions with the same definitions
+//     share it. No session removes the folder. A folder that no start
+//     used for 7 days goes away.
+//   - At each start of the CLI, the agent applies the agent file of
+//     Agent and the skills of Skills with the rules of
+//     docs/concepts/def/agent-file.md: their text goes in the sections.
+//     The text of a preloaded skill names its folder in the written
+//     set, so the model can open its support files. The maxTurns key of
+//     the file goes to the CLI as --max-turns. A name of Agent or
+//     Skills that the definitions do not have fails [Durable], and each
+//     run of an agent of [New] that starts the CLI. A skill name or an
+//     agent name with a slash fails the start of the CLI, because the
+//     name is a file name. The CLI also keeps the skills and the agents
+//     of its own folders. A subagent gets the model ID of its spec only
+//     if the spec has the account of Spec. Each other model of a file
+//     gives the subagent the model of the parent.
 //   - If the first text of a user turn is a slash call of a skill, the
 //     agent moves that text after the files of the turn, because the
 //     CLI loads a skill only from the last text block.

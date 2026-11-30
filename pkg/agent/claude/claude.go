@@ -16,10 +16,12 @@ import (
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/agent/internal/cliagent"
 	"github.com/sonnes/gopi/pkg/agent/internal/cliproc"
+	"github.com/sonnes/gopi/pkg/agent/internal/defsdir"
 	"github.com/sonnes/gopi/pkg/agent/internal/resume"
 	"github.com/sonnes/gopi/pkg/agent/internal/sections"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/stream"
@@ -42,10 +44,7 @@ var conversation = resume.New("claude")
 // message to its [session.Log].
 type Agent struct {
 	core *cliagent.Core
-	cfg  config
-	// err is the error of the config. Each run of an agent of [New]
-	// fails with it.
-	err error
+	cfgs *cliagent.Configs[config]
 
 	// mu guards proc and idle. proc is the running CLI, or nil before
 	// the first run and after a failure that stopped it. idle is the
@@ -79,6 +78,13 @@ type config struct {
 	tools []string
 	// hooks are the Hooks of the config, then the hook of ToolNames.
 	hooks []agent.Hook
+	// maxTurns is the maxTurns key of the agent file, or 0 for no
+	// limit.
+	maxTurns int
+	// set is the set of the plan, which the CLI gets in the folder of
+	// enc.
+	set def.Set
+	enc encoder
 }
 
 // Option sets how an agent starts the CLI. [New], [Durable], and
@@ -100,13 +106,12 @@ func Env(kv ...string) Option {
 
 // New returns an agent of the config c over an unsaved session. The
 // history lives in process memory and ends with the process. New
-// ignores the Store of c. New reads the Defs of c, but it starts no
-// process. The CLI starts on the first run. If c is not valid,
-// each run fails with the error that [Durable] returns.
+// ignores the Store of c. New reads no file and starts no process: each
+// start of the CLI loads the Defs of c with the context of the run. If
+// c is not valid, a run that starts the CLI fails with the error that
+// [Durable] returns.
 func New(c agent.Config, opts ...Option) *Agent {
-	core := cliagent.New(cliName)
-	cfg, err := resolvedConfig(context.Background(), c, opts)
-	return newAgent(core, cfg, err)
+	return newAgent(cliagent.New(cliName), newConfigs(c, opts))
 }
 
 // Durable returns an agent of the config c over the session
@@ -118,18 +123,18 @@ func New(c agent.Config, opts ...Option) *Agent {
 // Durable fails before it opens the session if c is not valid: a hook
 // at a point that the CLI does not call, a mode that
 // [permission.ParseMode] does not know, a name of ToolNames that names
-// a tool of the caller, or a name of Agent or Skills that Defs does
-// not have.
+// a tool of the caller, or a name of Agent or Skills that the
+// definitions do not have.
 func Durable(ctx context.Context, c agent.Config, opts ...Option) (*Agent, error) {
-	cfg, err := resolvedConfig(ctx, c, opts)
+	cfgs := newConfigs(c, opts)
+	if err := cfgs.Load(ctx); err != nil {
+		return nil, err
+	}
+	core, err := cliagent.Open(ctx, cliName, c)
 	if err != nil {
 		return nil, err
 	}
-	core, err := cliagent.Open(ctx, cliName, cfg.Config)
-	if err != nil {
-		return nil, err
-	}
-	return newAgent(core, cfg, nil), nil
+	return newAgent(core, cfgs), nil
 }
 
 // newOptions applies opts over the defaults.
@@ -145,16 +150,22 @@ func (c config) environ() []string {
 	return cliproc.Environ(dropped, c.env)
 }
 
-// resolvedConfig returns the config of an agent of c with opts, with
-// the agent file of c applied by [cliagent.Resolve]. The CLI then gets
-// the prompt of the file and the body of each preloaded skill as
-// sections.
-func resolvedConfig(ctx context.Context, c agent.Config, opts []Option) (config, error) {
-	plan, err := cliagent.Resolve(ctx, cliName, c)
-	if err != nil {
-		return config{}, err
+// newConfigs returns the configs of an agent of c with opts. The CLI
+// gets the prompt of the agent file and the body of each preloaded
+// skill as sections.
+func newConfigs(c agent.Config, opts []Option) *cliagent.Configs[config] {
+	enc := encoder{spec: c.Spec}
+	build := func(plan resolve.Plan) (config, error) {
+		cfg, err := newConfig(plan.Config, opts)
+		if err != nil {
+			return config{}, err
+		}
+		cfg.maxTurns = plan.MaxTurns
+		cfg.set = plan.Set
+		cfg.enc = enc
+		return cfg, nil
 	}
-	return newConfig(plan.Config, opts)
+	return cliagent.NewConfigs(cliName, c, enc, build)
 }
 
 // newConfig returns the config of an agent of c with opts. It does no
@@ -183,13 +194,10 @@ func newConfig(c agent.Config, opts []Option) (config, error) {
 	return cfg, nil
 }
 
-// newAgent returns an agent of core with cfg. Each run fails with err,
-// the error of the config.
-func newAgent(core *cliagent.Core, cfg config, err error) *Agent {
+func newAgent(core *cliagent.Core, cfgs *cliagent.Configs[config]) *Agent {
 	a := &Agent{
 		core:       core,
-		cfg:        cfg,
-		err:        err,
+		cfgs:       cfgs,
 		steerReady: make(chan struct{}, 1),
 	}
 	a.subs = newSubagents(a)
@@ -251,9 +259,21 @@ func (a *Agent) Close() error {
 	return stopErr
 }
 
-// ensure returns the running CLI. It starts the CLI and initializes it
-// if none runs.
-func (a *Agent) ensure(ctx context.Context) (*process, error) {
+func (a *Agent) running() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.proc != nil
+}
+
+// config returns the config of a run. A run that starts the CLI
+// resolves the agent file again.
+func (a *Agent) config(ctx context.Context) (config, error) {
+	return a.cfgs.Get(ctx, !a.running())
+}
+
+// ensure returns the running CLI. It starts the CLI of cfg and
+// initializes it if none runs.
+func (a *Agent) ensure(ctx context.Context, cfg config) (*process, error) {
 	a.mu.Lock()
 	proc := a.proc
 	a.mu.Unlock()
@@ -261,14 +281,11 @@ func (a *Agent) ensure(ctx context.Context) (*process, error) {
 		return proc, nil
 	}
 
-	if a.err != nil {
-		return nil, a.err
-	}
-	cmd, fresh, skills, err := a.command(ctx)
+	cmd, fresh, skills, err := a.command(cfg)
 	if err != nil {
 		return nil, err
 	}
-	proc, err = launch(cmd, a.cfg.Approve, a.cfg.hooks, a.State, a.core.Stops())
+	proc, err = launch(cmd, cfg.Approve, cfg.hooks, a.State, a.core.Stops())
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +306,7 @@ func (a *Agent) ensure(ctx context.Context) (*process, error) {
 			if err := conversation.Save(ctx, a.core.Log(), fresh); err != nil {
 				return nil, err
 			}
-			return a.ensure(ctx)
+			return a.ensure(ctx, cfg)
 		}
 		return nil, err
 	}
@@ -379,23 +396,23 @@ func mcpConfig(servers []agent.MCPServer) (string, error) {
 	return string(data), nil
 }
 
-// command returns the command that starts the CLI, and the skills that
-// the CLI gets. If the log has the session of a CLI, the command resumes
-// it. Otherwise a saved agent gives the CLI the session ID of
-// [cliSessionID], and fresh is that ID.
-func (a *Agent) command(ctx context.Context) (cmd *exec.Cmd, fresh string, skills def.Set, err error) {
-	args, err := cliArgs(a.cfg, sections.Text(a.core.Log().Messages()))
+// command returns the command that starts the CLI of cfg, and the
+// skills that the CLI gets. If the log has the session of a CLI, the
+// command resumes it. Otherwise a saved agent gives the CLI the session
+// ID of [cliSessionID], and fresh is that ID.
+func (a *Agent) command(cfg config) (cmd *exec.Cmd, fresh string, skills def.Set, err error) {
+	args, err := cliArgs(cfg, sections.Text(a.core.Log().Messages()))
 	if err != nil {
 		return nil, "", def.Set{}, err
 	}
-	skills, folder, err := writeDefs(ctx, a.cfg.Defs, a.cfg.Spec)
+	folder, err := defsdir.Write(cfg.set, cfg.enc)
 	if err != nil {
 		return nil, "", def.Set{}, fmt.Errorf("claude: %w", err)
 	}
 	if folder != "" {
 		args = append(args, "--add-dir", folder)
 	}
-	for _, dir := range a.cfg.AddDirs {
+	for _, dir := range cfg.AddDirs {
 		args = append(args, "--add-dir", dir)
 	}
 	id, err := conversation.Get(a.core.Log())
@@ -409,7 +426,7 @@ func (a *Agent) command(ctx context.Context) (cmd *exec.Cmd, fresh string, skill
 		fresh = cliSessionID(a.core.SessionID())
 		args = append(args, "--session-id="+fresh)
 	}
-	return cliCommand(a.cfg, args), fresh, skills, nil
+	return cliCommand(cfg, args), fresh, cfg.set, nil
 }
 
 // usageBase returns the modelUsage that a CLI that resumes the stored
@@ -477,6 +494,9 @@ func cliArgs(c config, system string) ([]string, error) {
 	}
 	if c.AutoCompact > 0 {
 		args = append(args, "--autocompact", strconv.Itoa(c.AutoCompact))
+	}
+	if c.maxTurns > 0 {
+		args = append(args, "--max-turns", strconv.Itoa(c.maxTurns))
 	}
 	if system != "" {
 		args = append(args, "--append-system-prompt", system)

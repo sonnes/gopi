@@ -13,6 +13,7 @@ import (
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/catalog"
+	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/host"
 	"github.com/sonnes/gopi/pkg/permission"
 )
@@ -110,19 +111,20 @@ func openSession(ctx context.Context, h *host.Host, o options, m models) (host.S
 		return sess, err
 	}
 
-	model, err := m.pickModel(ctx, o)
+	model, err := m.pickModel(ctx, o, dir)
 	if err != nil {
 		return host.Session{}, err
 	}
 	config := host.Config{
-		ID:     o.sessionID,
-		Agent:  o.agent,
-		Model:  model,
-		Effort: ai.ThinkingLevel(o.thinking),
-		Mode:   permission.Mode(o.mode),
-		Dir:    dir,
-		Allow:  o.allow,
-		Deny:   o.deny,
+		ID:       o.sessionID,
+		Agent:    o.agent,
+		Model:    model,
+		Effort:   ai.ThinkingLevel(o.thinking),
+		Mode:     permission.Mode(o.mode),
+		Dir:      dir,
+		DefsDirs: o.defsDirs,
+		Allow:    o.allow,
+		Deny:     o.deny,
 	}
 	err = m.retry(ctx, func() error {
 		var err error
@@ -132,15 +134,15 @@ func openSession(ctx context.Context, h *host.Host, o options, m models) (host.S
 	return sess, err
 }
 
-// pickModel returns the model of a new session of o: --model, then the
-// model of the agent file of --agent if it does not inherit, then the
-// first model of the first provider with models.
-func (m models) pickModel(ctx context.Context, o options) (string, error) {
+// pickModel returns the model of a new session of o in dir: --model,
+// then the model of the agent file of --agent if it does not inherit,
+// then the first model of the first provider with models.
+func (m models) pickModel(ctx context.Context, o options, dir string) (string, error) {
 	if o.model != "" {
 		return o.model, nil
 	}
 	if o.agent != "" {
-		set, err := defs(o).Load(ctx)
+		set, err := def.ForDir(defs(o), dir, o.defsDirs...).Load(ctx)
 		if err != nil {
 			return "", err
 		}

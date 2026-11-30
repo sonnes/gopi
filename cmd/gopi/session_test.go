@@ -64,6 +64,7 @@ func TestOpenSession(t *testing.T) {
 		name      string
 		opts      options
 		agents    map[string]string
+		inProject bool
 		detectors []catalog.Detector
 		wantSpec  string
 		wantModel ai.Model
@@ -204,6 +205,18 @@ func TestOpenSession(t *testing.T) {
 			wantModel: two,
 		},
 		{
+			name:      "an agent file of the project gives the model",
+			opts:      options{agent: "reviewer"},
+			agents:    map[string]string{"reviewer": "model: b/two\n"},
+			inProject: true,
+			detectors: []catalog.Detector{
+				detector("a", true, one),
+				detector("b", true, two),
+			},
+			wantSpec:  "b/two",
+			wantModel: two,
+		},
+		{
 			name:   "the flag wins over the agent file",
 			opts:   options{agent: "reviewer", model: "a/one"},
 			agents: map[string]string{"reviewer": "model: b/two\n"},
@@ -237,13 +250,18 @@ func TestOpenSession(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			o := tt.opts
+			o.root = t.TempDir()
 			defsDir := t.TempDir()
+			if tt.inProject {
+				defsDir = filepath.Join(o.root, ".claude")
+			} else {
+				o.dirs = []string{defsDir}
+			}
 			for name, front := range tt.agents {
 				writeAgent(t, defsDir, name, front)
 			}
-			o := tt.opts
-			o.root = t.TempDir()
-			o.dirs = []string{defsDir}
 			m, err := newModels(tt.detectors)
 			require.NoError(t, err)
 			h := testHost(t, m, host.Defs(defs(o)))

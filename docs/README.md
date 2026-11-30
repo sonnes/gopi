@@ -56,14 +56,14 @@ Add a term when you name a new abstraction. Keep one name for one thing.
 | spec          | The name of a model in a catalog: `<provider>/<model-id>`, or a bare model ID | model string, model name |
 | detector      | What reads one source and gives a catalog a provider or a driver | probe, loader            |
 | harness       | What assembles a coding agent from options, the config of a session, its definition sources, and a catalog, on each call | builder, factory, runtime |
-| assembly      | What one call of a harness resolved: the model, the instruction files, the skills, the subagents, and the tools | build, config |
+| assembly      | What one call of a harness resolved: the model, the agents files, the skills, the subagents, and the tools | build, config |
 | prompt builder | The function of a harness that builds the sections of the system prompt from an assembly, before each model call | prompt template, prompt function |
 | seed          | The first entries of a new session, which the seeders of a harness build once, such as the working directory and the date | preamble, initial context |
-| definition    | An agent, a skill, or an instruction text that a person writes, and that a store reads for the harness | spec, manifest, config |
+| definition    | An agent or a skill that a person writes, and that a store reads for the harness | spec, manifest, config |
 | definition source | What gives a set of definitions: a folder of a store, an `fs.FS`, definitions in code, or layers of other sources | reader, loader, provider |
 | extra key     | A frontmatter key that no field of a definition takes. The definition keeps it with its value | meta, unknown field |
 | agent file    | A Markdown file that defines one agent: its frontmatter, and its prompt as the body | agent spec, agent config |
-| instruction file | A file of rules for the agent, such as AGENTS.md or CLAUDE.md | memory file, rules file  |
+| agents file   | A file of rules for the agent, such as AGENTS.md or CLAUDE.md. The harness reads it from the folders of its project | instruction file, memory file, rules file |
 | skill         | A named body of instructions that the model loads on demand with the skill tool | prompt, recipe, command |
 | skill tool    | The tool of the harness that gives the model the body of one skill and the paths of its support files | skill loader, skill command |
 | slash call    | A user message whose first text starts with "/" and the name of a skill, such as `/deploy now`. It loads the skill | slash command, skill command |

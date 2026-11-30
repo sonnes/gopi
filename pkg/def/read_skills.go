@@ -9,8 +9,9 @@ import (
 	"strings"
 )
 
-// skillFile is the file that defines a skill in its folder.
-const skillFile = "SKILL.md"
+// SkillFile is the name of the file that defines a skill in its
+// folder.
+const SkillFile = "SKILL.md"
 
 // descriptionSep divides the description from when_to_use in
 // [Skill.Description].
@@ -29,7 +30,7 @@ var errNoDescription = errors.New("the skill has no description and no body")
 // frontmatter gives another name, the skill keeps it in Extra["name"].
 // A file that does not parse goes to set.Errors.
 func (s fsSource) readSkills(ctx context.Context, set *Set) error {
-	entries, err := s.readDir(skillsDir)
+	entries, err := s.readDir(set, skillsDir)
 	if err != nil {
 		return err
 	}
@@ -38,14 +39,14 @@ func (s fsSource) readSkills(ctx context.Context, set *Set) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !e.IsDir() {
+		folder := path.Join(skillsDir, e.Name())
+		if s.badLink(set, folder, e) || !e.IsDir() {
 			continue
 		}
 
-		folder := path.Join(skillsDir, e.Name())
-		name := path.Join(folder, skillFile)
+		name := path.Join(folder, SkillFile)
 		data, err := fs.ReadFile(s.fsys, name)
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrNotExist) || s.linkError(set, name, err) {
 			continue
 		}
 		if err != nil {
@@ -64,7 +65,7 @@ func (s fsSource) readSkills(ctx context.Context, set *Set) error {
 		}
 		skill.Files = files
 		skill.Scope = s.scope
-		skill.Path = s.path(name)
+		skill.Path = s.diskPath(name)
 		set.Skills = append(set.Skills, skill)
 	}
 	return nil
@@ -162,14 +163,36 @@ func joinNonEmpty(parts ...string) string {
 }
 
 // readDir reads the entries of dir in fsys, in name order. A dir that
-// does not exist has no entries.
-func (s fsSource) readDir(dir string) ([]fs.DirEntry, error) {
+// does not exist, or a link that [Dir] does not follow, has no entries.
+func (s fsSource) readDir(set *Set, dir string) ([]fs.DirEntry, error) {
 	entries, err := fs.ReadDir(s.fsys, dir)
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || s.linkError(set, dir, err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("def: read %s: %w", s.path(dir), err)
 	}
 	return entries, nil
+}
+
+// linkError reports whether err is a link that [Dir] does not follow,
+// and puts it in set.Errors as a [FileError] of name.
+func (s fsSource) linkError(set *Set, name string, err error) bool {
+	le, ok := errors.AsType[*linkError](err)
+	if !ok {
+		return false
+	}
+	set.Errors = append(set.Errors, &FileError{Path: s.path(name), Err: le.Err})
+	return true
+}
+
+// badLink reports whether e is the entry of a link that [Dir] does not
+// follow, and puts it in set.Errors as a [FileError] of name.
+func (s fsSource) badLink(set *Set, name string, e fs.DirEntry) bool {
+	b, ok := e.(badLink)
+	if !ok {
+		return false
+	}
+	set.Errors = append(set.Errors, &FileError{Path: s.path(name), Err: b.err})
+	return true
 }

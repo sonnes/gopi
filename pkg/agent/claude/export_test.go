@@ -3,17 +3,22 @@ package claude
 import (
 	"context"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/sonnes/gopi/internal/stdiorr"
-	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/agent/internal/cliproc"
+	"github.com/sonnes/gopi/pkg/agent/internal/defsdir"
+	"github.com/sonnes/gopi/pkg/def"
 )
 
-// ConfigOf returns the config that the agent r runs.
-func ConfigOf(r agent.Runner) agent.Config { return r.(*Agent).cfg.Config }
+// SkillFile returns the path of the SKILL.md file of the skill name
+// in dir, a folder of the definitions of the CLI.
+func SkillFile(dir, name string) string {
+	return filepath.Join(defsdir.SkillFolder(dir, encoder{}, name), def.SkillFile)
+}
 
 // Starts records the commands that the agents of a test started.
 type Starts struct {
@@ -112,7 +117,11 @@ func ReplayStderr(t *testing.T, stderr []string, files ...string) *Starts {
 
 // Start starts the CLI of a, as the first run does, with no run.
 func Start(ctx context.Context, a *Agent) error {
-	_, err := a.ensure(ctx)
+	cfg, err := a.config(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = a.ensure(ctx, cfg)
 	return err
 }
 

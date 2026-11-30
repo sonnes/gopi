@@ -18,6 +18,7 @@ import (
 	"github.com/sonnes/gopi/pkg/agent/internal/sections"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/stream"
@@ -63,10 +64,7 @@ const (
 // keeps it for the next runs.
 type Agent struct {
 	core *cliagent.Core
-	cfg  config
-	// err is the error of the config. Each run of an agent of [New]
-	// fails with it.
-	err error
+	cfgs *cliagent.Configs[config]
 
 	mu sync.Mutex
 	// conn is the open process, or nil.
@@ -85,6 +83,10 @@ type config struct {
 	// sandbox keeps the configured mode of the CLI.
 	policy  approvalPolicy
 	sandbox sandboxMode
+	// set is the set of the plan, which the CLI gets in the folder of
+	// enc.
+	set def.Set
+	enc encoder
 }
 
 // Option sets how an agent starts the CLI. [New], [Durable], and
@@ -105,16 +107,14 @@ func Env(vars ...string) Option {
 }
 
 // New returns an agent of the config c over an unsaved log. New ignores
-// the Store of c. New reads the Defs of c, but it starts no process.
-// The process starts on the first Run. If c is not valid, each
-// run fails with the error that [Durable] returns.
+// the Store of c. New reads no file and starts no process: each start
+// of the process loads the Defs of c with the context of the run. If c
+// is not valid, a run that starts the process fails with the error
+// that [Durable] returns.
 func New(c agent.Config, opts ...Option) *Agent {
-	core := cliagent.New(cliName)
-	cfg, err := resolvedConfig(context.Background(), c, opts)
 	return &Agent{
-		core: core,
-		cfg:  cfg,
-		err:  err,
+		core: cliagent.New(cliName),
+		cfgs: newConfigs(c, opts),
 	}
 }
 
@@ -125,20 +125,20 @@ func New(c agent.Config, opts ...Option) *Agent {
 //
 // Durable fails before it opens the session if c is not valid: a mode
 // that [permission.ParseMode] does not know, the limit
-// BlockReadsOutside, or a name of Agent or Skills that Defs does not
-// have.
+// BlockReadsOutside, or a name of Agent or Skills that the definitions
+// do not have.
 func Durable(ctx context.Context, c agent.Config, opts ...Option) (*Agent, error) {
-	cfg, err := resolvedConfig(ctx, c, opts)
-	if err != nil {
+	cfgs := newConfigs(c, opts)
+	if err := cfgs.Load(ctx); err != nil {
 		return nil, err
 	}
-	core, err := cliagent.Open(ctx, cliName, cfg.Config)
+	core, err := cliagent.Open(ctx, cliName, c)
 	if err != nil {
 		return nil, err
 	}
 	return &Agent{
 		core: core,
-		cfg:  cfg,
+		cfgs: cfgs,
 	}, nil
 }
 
@@ -155,16 +155,21 @@ func (c config) environ() []string {
 	return cliproc.Environ(nil, c.env)
 }
 
-// resolvedConfig returns the config of an agent of c with opts, with
-// the agent file of c applied by [cliagent.Resolve]. The CLI then gets
-// the prompt of the file and the body of each preloaded skill as
-// sections.
-func resolvedConfig(ctx context.Context, c agent.Config, opts []Option) (config, error) {
-	plan, err := cliagent.Resolve(ctx, cliName, c)
-	if err != nil {
-		return config{}, err
+// newConfigs returns the configs of an agent of c with opts. The CLI
+// gets the prompt of the agent file and the body of each preloaded
+// skill as sections.
+func newConfigs(c agent.Config, opts []Option) *cliagent.Configs[config] {
+	enc := encoder{spec: c.Spec}
+	build := func(plan resolve.Plan) (config, error) {
+		cfg, err := newConfig(plan.Config, opts)
+		if err != nil {
+			return config{}, err
+		}
+		cfg.set = plan.Set
+		cfg.enc = enc
+		return cfg, nil
 	}
-	return newConfig(plan.Config, opts)
+	return cliagent.NewConfigs(cliName, c, enc, build)
 }
 
 // newConfig returns the config of an agent of c with opts. It does no
@@ -235,13 +240,21 @@ func (a *Agent) run(
 	entries []session.Entry,
 	push func(agent.Event),
 ) ([]ai.Message, error) {
-	e, change, err := a.core.StartInput(ctx, push, a.cfg.Sections)
+	cfg, err := a.config(ctx)
+	if err != nil {
+		e, startErr := a.core.Start(push)
+		if startErr != nil {
+			return nil, startErr
+		}
+		return e.Finish(ctx, ai.Usage{}, err)
+	}
+	e, change, err := a.core.StartInput(ctx, push, cfg.Sections)
 	if err != nil {
 		return nil, err
 	}
 	// Connect before the input, so that a failed start stores no input
 	// that the CLI never got.
-	c, threadID, err := a.connect(ctx)
+	c, threadID, err := a.connect(ctx, cfg)
 	if err != nil {
 		return e.Finish(ctx, ai.Usage{}, err)
 	}
@@ -255,7 +268,7 @@ func (a *Agent) run(
 	if err := e.Input(ctx, stored); err != nil {
 		return e.Finish(ctx, ai.Usage{}, err)
 	}
-	t := a.newTurn(c, e, threadID)
+	t := a.newTurn(c, e, cfg, threadID)
 	usage, err := t.run(ctx, userInputs(cliagent.Input(entries), c.skills))
 	// Codex does not start a turn when a child ends after the turn of
 	// the run completed, so the run gives the model the result itself.
@@ -282,14 +295,14 @@ func (a *Agent) run(
 	return e.FinishByModel(ctx, map[string]ai.Usage{t.model: usage}, a.endTurns(ctx, c, t, err))
 }
 
-// newTurn returns the turn of a run on the thread.
-func (a *Agent) newTurn(c *conn, e *cliagent.Emitter, threadID string) *turn {
+// newTurn returns the turn of a run of cfg on the thread.
+func (a *Agent) newTurn(c *conn, e *cliagent.Emitter, cfg config, threadID string) *turn {
 	t := &turn{
 		conn:     c,
 		emitter:  e,
 		threadID: threadID,
 		model:    a.model,
-		effort:   effort(a.cfg.Effort),
+		effort:   effort(cfg.Effort),
 	}
 	t.sessionID = a.core.SessionID()
 	t.subs = newSubagents(a, t)
@@ -307,38 +320,58 @@ func (a *Agent) endTurns(ctx context.Context, c *conn, t *turn, err error) error
 	return err
 }
 
-// connect returns the open process and the thread ID. If no process
-// runs, connect starts one and starts or resumes the thread.
-func (a *Agent) connect(ctx context.Context) (*conn, string, error) {
+// live returns the open process and the thread ID, and whether a run
+// can use them. A process that ended, or a log with no thread, needs a
+// new process.
+func (a *Agent) live() (*conn, string, bool, error) {
 	a.mu.Lock()
 	c := a.conn
 	a.mu.Unlock()
 	threadID, err := conversation.Get(a.core.Log())
 	if err != nil {
+		return nil, "", false, err
+	}
+	ok := c != nil && c.alive() && threadID != ""
+	return c, threadID, ok, nil
+}
+
+// config returns the config of a run. A run that starts the process
+// resolves the agent file again.
+func (a *Agent) config(ctx context.Context) (config, error) {
+	_, _, ok, err := a.live()
+	if err != nil {
+		return config{}, err
+	}
+	return a.cfgs.Get(ctx, !ok)
+}
+
+// connect returns the open process and the thread ID. If no process
+// runs, connect starts the process of cfg and starts or resumes the
+// thread.
+func (a *Agent) connect(ctx context.Context, cfg config) (*conn, string, error) {
+	c, threadID, ok, err := a.live()
+	if err != nil {
 		return nil, "", err
 	}
-	if c != nil && c.alive() && threadID != "" {
+	if ok {
 		return c, threadID, nil
 	}
 	if c != nil {
 		a.drop(c)
 	}
 
-	if a.err != nil {
-		return nil, "", a.err
-	}
-	skills, skillRoot, roles, err := a.writeDefs(ctx)
+	skillRoot, roles, err := writeDefs(cfg)
 	if err != nil {
 		return nil, "", fmt.Errorf("codex: %w", err)
 	}
-	cmd := a.command()
+	cmd := appServer(cfg)
 	p, err := start(cmd)
 	if err != nil {
 		return nil, "", fmt.Errorf("codex: start %s: %w", cmd.Path, err)
 	}
-	c = dial(p, a.cfg.Approve, a.cfg.Dir)
-	c.skills = skills
-	res, err := c.handshake(ctx, a.threadParams(threadID, roles), skillRoot)
+	c = dial(p, cfg.Approve, cfg.Dir)
+	c.skills = cfg.set
+	res, err := c.handshake(ctx, a.threadParams(cfg, threadID, roles), skillRoot)
 	if err != nil {
 		c.kill()
 		if threadID != "" && lostThread(err) {
@@ -440,11 +473,6 @@ func (a *Agent) drop(c *conn) {
 	c.kill()
 }
 
-// command returns the command that starts the app server.
-func (a *Agent) command() *exec.Cmd {
-	return appServer(a.cfg)
-}
-
 // appServer returns the command that starts the app server of c, with
 // the permission keys of [permissionArgs].
 func appServer(c config) *exec.Cmd {
@@ -455,29 +483,29 @@ func appServer(c config) *exec.Cmd {
 	return cmd
 }
 
-// threadParams returns the parameters of thread/start, or of
+// threadParams returns the parameters of thread/start of cfg, or of
 // thread/resume if thread is set. roles is the agents table of the
-// config, from [Agent.writeDefs].
-func (a *Agent) threadParams(threadID string, roles map[string]any) threadParams {
+// config, from [writeDefs].
+func (a *Agent) threadParams(cfg config, threadID string, roles map[string]any) threadParams {
 	p := threadParams{
 		ThreadID:              threadID,
-		Model:                 a.cfg.Model.ID,
-		Cwd:                   a.cfg.Dir,
-		ApprovalPolicy:        a.cfg.policy,
-		Sandbox:               a.cfg.sandbox,
+		Model:                 cfg.Model.ID,
+		Cwd:                   cfg.Dir,
+		ApprovalPolicy:        cfg.policy,
+		Sandbox:               cfg.sandbox,
 		DeveloperInstructions: sections.Text(a.core.Log().Messages()),
 	}
-	if a.cfg.AutoCompact > 0 {
+	if cfg.AutoCompact > 0 {
 		if p.Config == nil {
 			p.Config = make(map[string]any)
 		}
-		p.Config["model_auto_compact_token_limit"] = a.cfg.AutoCompact
+		p.Config["model_auto_compact_token_limit"] = cfg.AutoCompact
 	}
-	if len(a.cfg.MCP) > 0 {
+	if len(cfg.MCP) > 0 {
 		if p.Config == nil {
 			p.Config = make(map[string]any)
 		}
-		p.Config["mcp_servers"] = mcpServers(a.cfg.MCP)
+		p.Config["mcp_servers"] = mcpServers(cfg.MCP)
 	}
 	if len(roles) > 0 {
 		if p.Config == nil {

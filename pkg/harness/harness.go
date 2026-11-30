@@ -9,7 +9,6 @@ import (
 
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/catalog"
-	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/mcp"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/sandbox"
@@ -26,17 +25,17 @@ var SessionModel = session.Value[string]{
 	Key:       "model",
 }
 
-// Harness holds the builders of an agent: the catalog, the source of
-// the definitions, the readers of tools, the Allow rules, the
+// Harness holds the builders of an agent: the catalog, the agents
+// files, the readers of tools, the Allow rules, the
 // prompt builder, the seeders, and the agent options. It builds nothing
 // until a call of [Harness.New] or [Harness.Start]. One harness can
 // serve many sessions, and the [agent.Config] of a call holds the
 // settings of one session, such as the Dir of one repository.
 type Harness struct {
-	cat   *catalog.Catalog
-	defs  def.Source
-	tools []ToolsReader
-	box   sandbox.Sandbox
+	cat         *catalog.Catalog
+	agentsFiles []string
+	tools       []ToolsReader
+	box         sandbox.Sandbox
 	// fenced is true if the default sandbox runs in the fence of
 	// [Fence], and fence holds the options of Fence.
 	fenced    bool
@@ -54,9 +53,6 @@ type Harness struct {
 	// mcpTools are the tools of the MCP servers of cfg, after they
 	// connect.
 	mcpTools []tool.Tool
-	// child is the subagent of a call that the agent tool makes. It is
-	// nil in the call of a caller.
-	child *childCall
 	// mem keeps the sessions of [Harness.Start] when the config has no
 	// Store, so a second call with the same id resumes the session.
 	mem session.Storer
@@ -65,8 +61,7 @@ type Harness struct {
 // New returns a harness with opts.
 func New(opts ...Option) *Harness {
 	h := &Harness{
-		mem:  session.NewMemoryStore(),
-		defs: def.Set{},
+		mem: session.NewMemoryStore(),
 	}
 	for _, opt := range opts {
 		opt(h)
@@ -87,6 +82,7 @@ func (h *Harness) call(c agent.Config) (*Harness, error) {
 		return nil, fmt.Errorf("harness: %w", err)
 	}
 	call := *h
+	call.agentsFiles = slices.Clip(call.agentsFiles)
 	call.tools = slices.Clip(call.tools)
 	call.seeds = slices.Clip(call.seeds)
 	call.agentOpts = slices.Clip(call.agentOpts)
@@ -108,16 +104,17 @@ func (h *Harness) New(ctx context.Context, c agent.Config) (*agent.Agent, error)
 	if err != nil {
 		return nil, err
 	}
-	return call.newAgent(ctx)
+	return call.newAgent(ctx, agentOrigin)
 }
 
-// newAgent is [Harness.New] after the call has its config.
-func (h *Harness) newAgent(ctx context.Context) (*agent.Agent, error) {
+// newAgent is [Harness.New] after the call has its config. from gives
+// the origin of the assembly.
+func (h *Harness) newAgent(ctx context.Context, from planner) (*agent.Agent, error) {
 	call, closeMCP, err := h.connectMCP(ctx)
 	if err != nil {
 		return nil, err
 	}
-	a, err := call.unsaved(ctx, closeMCP)
+	a, err := call.unsaved(ctx, from, closeMCP)
 	if err != nil {
 		return nil, errors.Join(err, closeMCP())
 	}
@@ -126,8 +123,8 @@ func (h *Harness) newAgent(ctx context.Context) (*agent.Agent, error) {
 
 // unsaved is [Harness.New] after the MCP servers connect. The agent
 // runs closeMCP on [agent.Agent.Close].
-func (h *Harness) unsaved(ctx context.Context, closeMCP func() error) (*agent.Agent, error) {
-	asm, err := h.assemble(ctx, "")
+func (h *Harness) unsaved(ctx context.Context, from planner, closeMCP func() error) (*agent.Agent, error) {
+	asm, err := h.assemble(ctx, "", from)
 	if err != nil {
 		return nil, err
 	}
@@ -160,14 +157,18 @@ func (h *Harness) unsaved(ctx context.Context, closeMCP func() error) (*agent.Ag
 //
 //   - Dir is the folder that the agent works in. The tools of
 //     [Sandboxed] start in it. Without Dir, the harness uses the working
-//     directory of the process. The harness reads no file of Dir: give
-//     the definitions with [Defs] or the Defs of c.
+//     directory of the process. For each folder from the root of the git
+//     repository down to Dir, the harness reads CLAUDE.md and
+//     AGENTS.md, then agents, skills, CLAUDE.md, and AGENTS.md in each
+//     folder of DefsDirs, .claude by default. If Dir is not in a
+//     repository, it reads only these files of Dir.
 //   - The permission policy reads and edits in each folder of AddDirs
 //     without a question, as in Dir. With [Sandbox], the Dir of the
 //     sandbox replaces Dir in this rule. The fence of [Fence] writes in
 //     AddDirs. A sandbox of [Sandbox] ignores them.
-//   - The harness loads the Defs of c after the source of [Defs], so a
-//     definition of c wins for a name.
+//   - The harness loads the Defs of c before the repository, as
+//     [def.ForDir] gives them, so a repository agent or skill wins a
+//     name clash, as in Claude Code.
 //   - Agent and Skills follow the rules of
 //     docs/concepts/def/agent-file.md. The prompt of the agent file and
 //     the body of each preloaded skill are sections after the sections
@@ -208,15 +209,16 @@ func (h *Harness) Start(ctx context.Context, c agent.Config) (agent.Runner, erro
 	if err != nil {
 		return nil, err
 	}
-	a, err := call.start(ctx)
+	a, err := call.start(ctx, agentOrigin)
 	if err != nil {
 		return nil, err
 	}
 	return a, nil
 }
 
-// start is [Harness.Start] after the call has its config.
-func (h *Harness) start(ctx context.Context) (*agent.Agent, error) {
+// start is [Harness.Start] after the call has its config. from gives
+// the origin of the assembly.
+func (h *Harness) start(ctx context.Context, from planner) (*agent.Agent, error) {
 	stored, err := h.resolve(ctx)
 	if err != nil {
 		return nil, err
@@ -225,7 +227,7 @@ func (h *Harness) start(ctx context.Context) (*agent.Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	a, err := call.durable(ctx, stored, closeMCP)
+	a, err := call.durable(ctx, from, stored, closeMCP)
 	if err != nil {
 		return nil, errors.Join(err, closeMCP())
 	}
@@ -235,9 +237,9 @@ func (h *Harness) start(ctx context.Context) (*agent.Agent, error) {
 // durable is [Harness.Start] after the MCP servers connect. stored is
 // the spec that the session keeps. The agent runs closeMCP on
 // [agent.Agent.Close].
-func (h *Harness) durable(ctx context.Context, stored string, closeMCP func() error) (*agent.Agent, error) {
+func (h *Harness) durable(ctx context.Context, from planner, stored string, closeMCP func() error) (*agent.Agent, error) {
 	id := h.cfg.SessionID
-	asm, err := h.assemble(ctx, id)
+	asm, err := h.assemble(ctx, id, from)
 	if err != nil {
 		return nil, err
 	}
@@ -258,11 +260,6 @@ func (h *Harness) durable(ctx context.Context, stored string, closeMCP func() er
 	w := a.Log().Writer()
 	if h.cfg.Spec != stored {
 		if err := SessionModel.Set(ctx, w, h.cfg.Spec); err != nil {
-			return nil, err
-		}
-	}
-	if h.child != nil && len(a.Log().Entries()) == 0 {
-		if err := agent.Parent.Set(ctx, w, h.child.parent); err != nil {
 			return nil, err
 		}
 	}

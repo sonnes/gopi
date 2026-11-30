@@ -3,7 +3,6 @@ package harness
 import (
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/catalog"
-	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/sandbox"
 	"github.com/sonnes/gopi/pkg/sandbox/fence"
 )
@@ -17,23 +16,6 @@ type Option func(*Harness)
 // with no catalog fails.
 func Catalog(c *catalog.Catalog) Option {
 	return func(h *Harness) { h.cat = c }
-}
-
-// Defs sets the source of the instructions, the skills, and the
-// subagents, such as a folder of package
-// github.com/sonnes/gopi/pkg/store/fs. Each assembly loads
-// [def.Layers] of src and the Defs of the config, so a definition of the
-// config wins for a name. Without Defs and the Defs of the config, the
-// harness reads no file, so the caller picks every folder that an agent
-// reads.
-//
-// [DefaultPrompt] puts the instruction texts in the "instructions"
-// section of the system prompt, in order, and lists the skills and the
-// subagents. [SkillTool] binds to the skills, and [AgentTool] binds to
-// the subagents. Each binds to nothing in an assembly with nothing to
-// load, because such a tool only confuses the model.
-func Defs(src def.Source) Option {
-	return func(h *Harness) { h.defs = src }
 }
 
 // Toolset adds readers of the tools that the model can call. The tools

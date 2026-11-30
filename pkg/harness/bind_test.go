@@ -39,9 +39,12 @@ func infoNames(asm *harness.Assembly) []string {
 
 func TestAHarnessWithNoToolsetHasNoTool(t *testing.T) {
 	c := config(t)
-	c.Defs = def.Set{Skills: []def.Skill{review}}
+	c.Defs = def.Set{
+		Skills: []def.Skill{review},
+		Agents: []def.Agent{reviewer},
+	}
 
-	asm := assemblyOf(t, with(bare(), harness.Defs(def.Set{Agents: []def.Agent{reviewer}})), c)
+	asm := assemblyOf(t, bare(), c)
 
 	assert.Empty(t, asm.Tools)
 }
@@ -49,29 +52,31 @@ func TestAHarnessWithNoToolsetHasNoTool(t *testing.T) {
 func TestSkillToolAndAgentToolBindToTheSession(t *testing.T) {
 	binders := harness.Toolset(harness.Tools(harness.SkillTool(), harness.AgentTool()))
 	skills := []def.Skill{review}
-	subagents := harness.Defs(def.Set{Agents: []def.Agent{reviewer}})
+	subagents := []def.Agent{reviewer}
 	tests := []struct {
 		name   string
 		skills []def.Skill
-		opts   []harness.Option
+		agents []def.Agent
 		want   []string
 	}{
 		{name: "no skill and no subagent", want: nil},
 		{name: "skills", skills: skills, want: []string{"skill"}},
-		{name: "subagents", opts: []harness.Option{subagents}, want: []string{"agent"}},
+		{name: "subagents", agents: subagents, want: []string{"agent"}},
 		{
 			name:   "both",
 			skills: skills,
-			opts:   []harness.Option{subagents},
+			agents: subagents,
 			want:   []string{"skill", "agent"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			opts := with(bare(), binders)
 			c := config(t)
-			c.Defs = def.Set{Skills: tt.skills}
-			asm := assemblyOf(t, with(opts, tt.opts...), c)
+			c.Defs = def.Set{
+				Skills: tt.skills,
+				Agents: tt.agents,
+			}
+			asm := assemblyOf(t, with(bare(), binders), c)
 
 			assert.Equal(t, tt.want, infoNames(asm))
 		})

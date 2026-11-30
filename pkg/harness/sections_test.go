@@ -16,8 +16,8 @@ func TestSubagentGetsNoSections(t *testing.T) {
 		reply("2 problems"),
 		reply("done"),
 	}}
-	h := taskHarness(p, reviewer)
-	c := taskConfig(t, session.NewMemoryStore())
+	h := agentHarness(p)
+	c := agentConfig(t, session.NewMemoryStore(), reviewer)
 	c.Sections = func(context.Context) ([]ai.Section, error) {
 		return []ai.Section{{Name: "project", Text: "Write tests in Go."}}, nil
 	}

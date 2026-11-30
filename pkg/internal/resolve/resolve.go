@@ -9,27 +9,37 @@
 //	}
 //	start(plan.Config)
 //
+// Each driver resolves against the same definitions: the [def.ForDir]
+// of the Defs, the Dir, and the DefsDirs of the config.
+//
 // The rules:
 //
 //   - A field that the config sets wins. The agent file fills Effort,
 //     a nil ToolNames, and MaxTurns.
 //   - The permission mode is the stricter of the mode of the config and
-//     the mode of the file, so a file cannot give more access.
-//   - The skills of the file go after the skills of the config. A
-//     skill name that the definitions do not have is an error.
+//     the mode of the file, so a file cannot give more access. A mode
+//     that gopi does not know, such as plan, keeps the mode of the
+//     config.
+//   - The skills of the file go after the skills of the config, and the
+//     first of each name stays. A skill name that the definitions do
+//     not have is an error.
 //   - An entry of DisallowedTools with no content removes the tool. An
 //     entry with content is a Deny rule.
 //   - A subagent runs the model of its file only if the runtime can run
 //     it. Otherwise it runs the model of the parent.
 //
-// An unknown mode or effort, or a disallowedTools entry that does not
-// parse as a rule, is an error.
+// An unknown effort, or a disallowedTools entry that does not parse as
+// a rule, is an error. The error of an unknown name also holds
+// the [def.Set.Errors] of the definitions, so a file that did not parse
+// shows up where its name is missing.
 package resolve
 
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -41,11 +51,11 @@ import (
 )
 
 // The names of the sections of a plan. The section of a preloaded skill
-// is [SkillSectionPrefix] and the name of the skill.
+// is skillSectionPrefix and the name of the skill.
 const (
 	AgentSection       = "agent"
 	SkillRulesSection  = "skill-rules"
-	SkillSectionPrefix = "skill:"
+	skillSectionPrefix = "skill:"
 )
 
 // SkillRulesPrompt is the text of [SkillRulesSection]. It holds only
@@ -58,26 +68,19 @@ Do not use a skill that is not in the list.
 If a skill that you used had a wrong step, or did not have a step, correct the skill before you end the run.
 After a hard job with many tries, offer to save the method as a skill.`
 
-// Plan is what a driver runs: the config with the agent file applied,
-// the definitions that [Agent] loaded, and the sections of the prompt.
+// Plan is what a driver runs: the config with the agent file applied.
 type Plan struct {
-	// Config is the config with the agent file applied. Its Defs is
-	// Defs, so a driver reads no file again. Its Sections gives
-	// Sections, then the sections of the config that the plan came
-	// from.
+	// Config is the config with the agent file applied. Its Defs is the
+	// source of the caller. Its Sections gives the prompt of the agent
+	// file, the skill rules, and the body of each preloaded skill, then
+	// the sections of the config that the plan came from. Its Deny holds
+	// the Deny rules of the config, then the disallowedTools key of the
+	// agent file.
 	Config agent.Config
-	// Defs holds the definitions. An agent with the effort "off" has no
-	// effort, because an agent file has no value for off.
-	Defs def.Set
-	// Sections are the prompt of the agent file, the skill rules, and
-	// the body of each preloaded skill, in that order.
-	Sections []ai.Section
-	// Disallowed is the disallowedTools key of the agent file. Config.Deny
-	// holds it after the Deny rules of the config. The caller of a
-	// driver checks the Deny rules of the config, but not the rules of
-	// the file, so a driver that does not check the content of a Deny
-	// rule checks these itself.
-	Disallowed []string
+	// Set is the set that [Agent] loaded, so a driver reads no file
+	// again. An agent with the effort "off" has no effort, because an
+	// agent file has no value for off.
+	Set def.Set
 	// MaxTurns is the maxTurns key of the agent file, or 0 for no
 	// limit. agent.Config has no field for it, so a driver reads it
 	// here.
@@ -86,20 +89,30 @@ type Plan struct {
 
 // Runtime is what a driver can do.
 type Runtime interface {
-	// CanRun reports whether the driver can start a subagent on the
-	// model of an agent file, such as "claude-code/claude-haiku-5-5".
-	CanRun(model string) bool
 	// SkillTool reports whether the driver gives the model a tool that
 	// loads a skill.
 	SkillTool() bool
+	// SkillFolder returns the folder where the model can open the
+	// support files of the skill s of set, or "" if the model cannot
+	// open them as files. [Agent] calls it only for a preloaded skill
+	// with support files.
+	SkillFolder(set def.Set, s def.Skill) (string, error)
 }
 
-// Agent loads cfg.Defs once, and applies the agent file that cfg.Agent
-// names. A config with no Agent gets only its preloaded skills and the
-// skill rules. Agent does not change the model: the caller picked the
-// driver with it.
+// SubagentRuntime is what a driver that starts a subagent can do.
+type SubagentRuntime interface {
+	Runtime
+	// CanRun reports whether the driver can start a subagent on the
+	// model of an agent file, such as "claude-code/claude-haiku-5-5".
+	CanRun(model string) bool
+}
+
+// Agent loads [def.ForDir] of cfg.Defs, cfg.Dir, and cfg.DefsDirs once, and applies
+// the agent file that cfg.Agent names. A config with no Agent gets only
+// its preloaded skills and the skill rules. Agent does not change the
+// model: the caller picked the driver with it.
 func Agent(ctx context.Context, cfg agent.Config, rt Runtime) (Plan, error) {
-	set, err := load(ctx, cfg.Defs)
+	set, err := load(ctx, def.ForDir(cfg.Defs, cfg.Dir, cfg.DefsDirs...))
 	if err != nil {
 		return Plan{}, err
 	}
@@ -107,7 +120,7 @@ func Agent(ctx context.Context, cfg agent.Config, rt Runtime) (Plan, error) {
 	if cfg.Agent != "" {
 		a, ok := set.Agent(cfg.Agent)
 		if !ok {
-			return Plan{}, fmt.Errorf("resolve: no agent file is named %q", cfg.Agent)
+			return Plan{}, unknown(set, fmt.Errorf("resolve: no agent file is named %q", cfg.Agent))
 		}
 		file = a
 	}
@@ -121,15 +134,12 @@ func Agent(ctx context.Context, cfg agent.Config, rt Runtime) (Plan, error) {
 	if cfg.ToolNames == nil {
 		out.ToolNames = file.Tools
 	}
-	out.Mode, err = stricter(cfg.Mode, file)
-	if err != nil {
-		return Plan{}, err
-	}
+	out.Mode = stricter(cfg.Mode, file)
 	if err := checkDisallowed(file); err != nil {
 		return Plan{}, err
 	}
 	out.Deny = joined(cfg.Deny, file.DisallowedTools)
-	out.Skills = joined(cfg.Skills, file.Skills)
+	out.Skills = firstOfEach(joined(cfg.Skills, file.Skills))
 	return newPlan(out, set, file, cfg.Sections, rt)
 }
 
@@ -143,11 +153,14 @@ func Agent(ctx context.Context, cfg agent.Config, rt Runtime) (Plan, error) {
 //   - The tools of its file that the parent has.
 //   - The mode of its file, if it is stricter.
 //   - Its DisallowedTools after the Deny rules of the parent.
-//   - The skills of its file only, and the sections of its file only.
-func Subagent(p Plan, name string, rt Runtime) (Plan, error) {
-	file, ok := p.Defs.Agent(name)
+//   - The skills of its file only, the first of each name, and the
+//     sections of its file only.
+//   - No agents, so a subagent cannot start a subagent.
+func Subagent(p Plan, name string, rt SubagentRuntime) (Plan, error) {
+	set := p.Set
+	file, ok := set.Agent(name)
 	if !ok {
-		return Plan{}, fmt.Errorf("resolve: no subagent is named %q", name)
+		return Plan{}, unknown(set, fmt.Errorf("resolve: no subagent is named %q", name))
 	}
 	parent := p.Config
 
@@ -163,16 +176,14 @@ func Subagent(p Plan, name string, rt Runtime) (Plan, error) {
 	}
 	out.Effort = cmp.Or(effort, parent.Effort)
 	out.ToolNames = childTools(parent.ToolNames, file.Tools)
-	out.Mode, err = stricter(parent.Mode, file)
-	if err != nil {
-		return Plan{}, err
-	}
+	out.Mode = stricter(parent.Mode, file)
 	if err := checkDisallowed(file); err != nil {
 		return Plan{}, err
 	}
 	out.Deny = joined(parent.Deny, file.DisallowedTools)
-	out.Skills = slices.Clone(file.Skills)
-	return newPlan(out, p.Defs, file, nil, rt)
+	out.Skills = firstOfEach(file.Skills)
+	set.Agents = nil
+	return newPlan(out, set, file, nil, rt)
 }
 
 // newPlan returns the plan of cfg with the sections of file. more gives
@@ -182,15 +193,19 @@ func newPlan(cfg agent.Config, set def.Set, file def.Agent, more agent.SystemFun
 	if err != nil {
 		return Plan{}, err
 	}
-	cfg.Defs = set
 	cfg.Sections = withMore(sections, more)
 	return Plan{
-		Config:     cfg,
-		Defs:       set,
-		Sections:   sections,
-		Disallowed: slices.Clone(file.DisallowedTools),
-		MaxTurns:   file.MaxTurns,
+		Config:   cfg,
+		Set:      set,
+		MaxTurns: file.MaxTurns,
 	}, nil
+}
+
+// unknown returns err, the error of a name that set does not have,
+// joined with the errors of set. A file that did not parse can be the
+// definition of the name.
+func unknown(set def.Set, err error) error {
+	return errors.Join(append([]error{err}, set.Errors...)...)
 }
 
 // planSections returns the prompt of file, the skill rules, and the
@@ -207,11 +222,24 @@ func planSections(cfg agent.Config, set def.Set, file def.Agent, rt Runtime) ([]
 	for _, name := range cfg.Skills {
 		s, ok := set.Skill(name)
 		if !ok {
-			return nil, fmt.Errorf("resolve: preload the skill %q: no skill has this name", name)
+			return nil, unknown(set, fmt.Errorf("resolve: preload the skill %q: no skill has this name", name))
 		}
-		out = append(out, ai.Section{Name: SkillSectionPrefix + name, Text: SkillText(s)})
+		folder, err := preloadFolder(set, s, rt)
+		if err != nil {
+			return nil, fmt.Errorf("resolve: preload the skill %q: %w", name, err)
+		}
+		out = append(out, ai.Section{Name: skillSectionPrefix + name, Text: SkillText(s, folder)})
 	}
 	return out, nil
+}
+
+// preloadFolder returns the folder of the support files of the skill
+// s, from rt. A skill with no support files gives "".
+func preloadFolder(set def.Set, s def.Skill, rt Runtime) (string, error) {
+	if len(supportFiles(s.Files)) == 0 {
+		return "", nil
+	}
+	return rt.SkillFolder(set, s)
 }
 
 // hasSkillRules reports whether the model gets the skill rules: the
@@ -219,7 +247,7 @@ func planSections(cfg agent.Config, set def.Set, file def.Agent, rt Runtime) ([]
 // more skills. The prompt then never gives the rules for a tool that
 // the model does not have.
 func hasSkillRules(cfg agent.Config, set def.Set, rt Runtime) bool {
-	if !rt.SkillTool() || !Keeps(cfg, tool.Skill) {
+	if !rt.SkillTool() || !keeps(cfg, tool.Skill) {
 		return false
 	}
 	return slices.ContainsFunc(set.Skills, func(s def.Skill) bool {
@@ -227,16 +255,66 @@ func hasSkillRules(cfg agent.Config, set def.Set, rt Runtime) bool {
 	})
 }
 
-// SkillText returns the text of the skill s in a prompt: a heading with
-// its name, then its body.
-func SkillText(s def.Skill) string {
-	return "## Skill: " + s.Name + "\n\n" + s.Body
+// maxListedFiles caps the support files that [SkillText] lists, so a
+// skill with a large tree does not fill the context.
+const maxListedFiles = 50
+
+// skillHeading starts the text of each skill, before its name.
+const skillHeading = "## Skill: "
+
+// SkillText returns the text of the skill s: a heading with its name,
+// its body, then the paths of its support files. folder is the folder
+// where the model can open the support files, such as the folder of the
+// skill in the folder that a CLI reads. An empty folder gives the paths
+// with no folder. A preload, a slash call, and the skill tool each give
+// this text.
+func SkillText(s def.Skill, folder string) string {
+	var b strings.Builder
+	b.WriteString(skillHeading)
+	b.WriteString(s.Name)
+	b.WriteString("\n\n")
+	b.WriteString(s.Body)
+	files := supportFiles(s.Files)
+	if len(files) == 0 {
+		return b.String()
+	}
+	if folder == "" {
+		b.WriteString("\n\nSupport files of this skill, relative to its folder:\n")
+	} else {
+		b.WriteString("\n\nSupport files of this skill, in the folder " + folder + ":\n")
+	}
+	for _, f := range files {
+		b.WriteString("\n- ")
+		b.WriteString(f)
+	}
+	return b.String()
 }
 
-// Keeps reports whether an agent of cfg keeps the tool name: the
+// supportFiles returns the paths of the files in fsys, other than
+// [def.SkillFile], up to maxListedFiles. The body of the skill file is
+// the text, so the list leaves it out.
+func supportFiles(fsys fs.FS) []string {
+	if fsys == nil {
+		return nil
+	}
+	var out []string
+	_ = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || p == def.SkillFile {
+			return nil
+		}
+		if len(out) == maxListedFiles {
+			return fs.SkipAll
+		}
+		out = append(out, p)
+		return nil
+	})
+	return out
+}
+
+// keeps reports whether an agent of cfg keeps the tool name: the
 // ToolNames of cfg are nil or name it, and no Deny rule with no content
 // names it.
-func Keeps(cfg agent.Config, name string) bool {
+func keeps(cfg agent.Config, name string) bool {
 	listed := cfg.ToolNames == nil || slices.Contains(tool.ListNames(cfg.ToolNames), name)
 	return listed && !Removed(cfg.Deny, name)
 }
@@ -288,16 +366,29 @@ func childTools(parent, file []string) []string {
 }
 
 // stricter returns the stricter of mode and the mode of file. A file
-// with no mode keeps mode. An unknown mode in the file is an error.
-func stricter(mode permission.Mode, file def.Agent) (permission.Mode, error) {
-	if file.PermissionMode == "" {
-		return mode, nil
-	}
+// with no mode, or with a mode that gopi does not know, keeps mode. A
+// mode of Claude Code such as plan then does not stop the agent.
+func stricter(mode permission.Mode, file def.Agent) permission.Mode {
 	m, err := permission.ParseMode(file.PermissionMode)
-	if err != nil {
-		return "", fmt.Errorf("resolve: agent file %q: %w", file.Name, err)
+	if file.PermissionMode == "" || err != nil {
+		return mode
 	}
-	return permission.Stricter(mode, m), nil
+	return permission.Stricter(mode, m)
+}
+
+// firstOfEach returns names with the first of each name. Two sections
+// of one skill would have one name, and a driver refuses that.
+func firstOfEach(names []string) []string {
+	if names == nil {
+		return nil
+	}
+	out := []string{}
+	for _, name := range names {
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // checkDisallowed returns an error for an entry of the disallowedTools
@@ -325,12 +416,8 @@ func fileEffort(file def.Agent) (ai.ThinkingLevel, error) {
 }
 
 // load returns the definitions of src. An agent with the effort "off"
-// gets no effort, because an agent file has no value for off. A nil src
-// gives an empty set.
+// gets no effort, because an agent file has no value for off.
 func load(ctx context.Context, src def.Source) (def.Set, error) {
-	if src == nil {
-		return def.Set{}, nil
-	}
 	set, err := src.Load(ctx)
 	if err != nil {
 		return def.Set{}, fmt.Errorf("resolve: %w", err)

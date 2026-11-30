@@ -39,10 +39,10 @@ type Skill struct {
 	// "disable-model-invocation". It is false by default.
 	DisableModelInvocation bool
 	// Scope is the scope of the source that read the skill, such as
-	// "user" or "project". It is empty for a skill in code.
+	// "user" or "repo". It is empty for a skill in code.
 	Scope string
-	// Path is the path of the SKILL.md file. It is empty for a skill in
-	// code.
+	// Path is the path on disk of the SKILL.md file. It is empty for a
+	// skill in code and for a skill of [FS].
 	Path string
 	// Extra holds each frontmatter key that no field takes, such as
 	// "context", "agent", "metadata", "license", "hooks", "paths", and

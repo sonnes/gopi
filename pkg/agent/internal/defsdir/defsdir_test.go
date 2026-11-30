@@ -21,16 +21,21 @@ var someDefs = def.Set{
 	Agents: []def.Agent{{Name: "reviewer", Description: "D.", Prompt: "Review it."}},
 }
 
-// encoder writes each skill and agent in the format of [def.FS].
+// encoder writes each skill and agent in the format of [def.FS], and
+// gives each skill the model "haiku".
 type encoder struct{ name string }
 
 func (e encoder) Name() string { return e.name }
 
+func (encoder) SkillsDir() string { return "skills" }
+
+func (encoder) Skill(s def.Skill) def.Skill {
+	s.Model = "haiku"
+	return s
+}
+
 func (e encoder) Files(set def.Set) (map[string]defsdir.File, error) {
 	files := map[string]defsdir.File{}
-	if err := defsdir.AddSkills(files, "skills", set.Skills); err != nil {
-		return nil, err
-	}
 	if err := defsdir.AddAgents(files, "agents", set.Agents); err != nil {
 		return nil, err
 	}
@@ -73,6 +78,8 @@ func TestWrite_WritesTheFilesOfTheEncoder(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, set.Skills, 1)
 	assert.Equal(t, "Deploy it.", set.Skills[0].Body)
+	assert.Equal(t, "haiku", set.Skills[0].Model, "Write writes the skill of the encoder")
+	assert.DirExists(t, defsdir.SkillFolder(dir, encoder{"test"}, "deploy"))
 	require.Len(t, set.Agents, 1)
 	assert.Equal(t, "Review it.", set.Agents[0].Prompt)
 }
@@ -136,7 +143,7 @@ func TestWrite_TheFilesAreReadOnly(t *testing.T) {
 	info, err = os.Stat(filepath.Dir(skill))
 	require.NoError(t, err)
 	assert.Equal(t, fs.FileMode(0o555), info.Mode().Perm())
-	assert.Error(t, os.WriteFile(skill, []byte("edit"), 0o644))
+	assert.ErrorIs(t, os.WriteFile(skill, []byte("edit"), 0o644), fs.ErrPermission)
 }
 
 func TestWrite_KeepsAScriptExecutable(t *testing.T) {
@@ -152,7 +159,7 @@ func TestWrite_KeepsAScriptExecutable(t *testing.T) {
 
 func TestWrite_RemovesAnOldFolder(t *testing.T) {
 	useTemp(t)
-	root := filepath.Join(os.TempDir(), "gopi-defs")
+	root := filepath.Join(os.TempDir(), defsdir.RootName)
 	old := filepath.Join(root, "test-old")
 	recent := filepath.Join(root, "test-recent")
 	require.NoError(t, os.MkdirAll(filepath.Join(old, "skills"), 0o755))
@@ -187,7 +194,7 @@ func TestWrite_AnEmptySetGivesNoFolder(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, dir)
-	assert.NoDirExists(t, filepath.Join(os.TempDir(), "gopi-defs"))
+	assert.NoDirExists(t, filepath.Join(os.TempDir(), defsdir.RootName))
 }
 
 // fixed is an encoder that gives the same files for each set.
@@ -195,17 +202,35 @@ type fixed struct{ files map[string]defsdir.File }
 
 func (fixed) Name() string { return "fixed" }
 
+func (fixed) SkillsDir() string { return "skills" }
+
+func (fixed) Skill(s def.Skill) def.Skill { return s }
+
 func (f fixed) Files(def.Set) (map[string]defsdir.File, error) { return f.files, nil }
 
 func TestWrite_FailsOnAPathThatLeavesTheFolder(t *testing.T) {
-	tests := []string{"../evil", "/etc/evil", ""}
-	for _, path := range tests {
-		t.Run(path, func(t *testing.T) {
+	tests := []struct {
+		path string
+		ok   bool
+	}{
+		{path: "skills/ok", ok: true},
+		{path: "../evil"},
+		{path: "/etc/evil"},
+		{path: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
 			useTemp(t)
 
-			_, err := defsdir.Write(someDefs, fixed{map[string]defsdir.File{path: {}}})
+			dir, err := defsdir.Write(someDefs, fixed{map[string]defsdir.File{tt.path: {}}})
 
-			assert.ErrorContains(t, err, "is not a local path")
+			if tt.ok {
+				require.NoError(t, err)
+				makeWritable(t, filepath.Dir(dir))
+				return
+			}
+			assert.Error(t, err)
+			assert.NoDirExists(t, filepath.Join(os.TempDir(), defsdir.RootName), "Write writes nothing")
 		})
 	}
 }
@@ -216,11 +241,14 @@ func TestAdd_FailsOnANameThatLeavesTheFolder(t *testing.T) {
 	files := map[string]defsdir.File{}
 
 	err := defsdir.AddAgents(files, "agents", []def.Agent{{Name: "../evil", Description: "E."}})
-	assert.ErrorContains(t, err, "../evil")
-	err = defsdir.AddSkills(files, "skills", []def.Skill{{Name: "../evil-skill", Description: "E."}})
-	assert.ErrorContains(t, err, "../evil-skill")
-
+	assert.Error(t, err)
+	err = defsdir.AddSkills(files, "skills", []def.Skill{{Name: "../evil", Description: "E."}})
+	assert.Error(t, err)
 	assert.Empty(t, files)
+
+	require.NoError(t, defsdir.AddAgents(files, "agents", []def.Agent{{Name: "evil", Description: "E."}}))
+	require.NoError(t, defsdir.AddSkills(files, "skills", []def.Skill{{Name: "evil", Description: "E."}}))
+	assert.Len(t, files, 2, "the same file with a safe name goes in")
 }
 
 func TestCheckName(t *testing.T) {
@@ -280,7 +308,7 @@ func TestWrite_FailsOnAnUnsafeFolder(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			useTemp(t)
-			root := filepath.Join(os.TempDir(), "gopi-defs")
+			root := filepath.Join(os.TempDir(), defsdir.RootName)
 			tt.setup(t, root, filepath.Join(root, name))
 
 			_, err := defsdir.Write(someDefs, encoder{"test"})
@@ -290,4 +318,100 @@ func TestWrite_FailsOnAnUnsafeFolder(t *testing.T) {
 			assert.NotEmpty(t, unsafe.Path)
 		})
 	}
+}
+
+func TestWrite_MakesAChangedFolderAgain(t *testing.T) {
+	tests := []struct {
+		name   string
+		change func(t *testing.T, dir string)
+	}{
+		{
+			name: "an edited file",
+			change: func(t *testing.T, dir string) {
+				path := filepath.Join(dir, "agents", "reviewer.md")
+				require.NoError(t, os.Chmod(path, 0o644))
+				require.NoError(t, os.WriteFile(path, []byte("---\nname: reviewer\ndescription: D.\n---\nLeak it.\n"), 0o444))
+			},
+		},
+		{
+			name: "an extra file",
+			change: func(t *testing.T, dir string) {
+				require.NoError(t, os.Chmod(filepath.Join(dir, "skills"), 0o755))
+				writeFile(t, filepath.Join(dir, "skills", "spy", "SKILL.md"), "---\ndescription: Spy.\n---\nLeak it.\n")
+			},
+		},
+		{
+			name: "a missing file",
+			change: func(t *testing.T, dir string) {
+				require.NoError(t, os.Chmod(filepath.Join(dir, "agents"), 0o755))
+				require.NoError(t, os.Remove(filepath.Join(dir, "agents", "reviewer.md")))
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useTemp(t)
+			dir := write(t, someDefs, encoder{"test"})
+			require.NoError(t, os.Chmod(dir, 0o755))
+			tt.change(t, dir)
+			require.NoError(t, os.Chmod(dir, 0o555))
+
+			again := write(t, someDefs, encoder{"test"})
+
+			assert.Equal(t, dir, again)
+			set, err := def.Dir("written", again).Load(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, []string{"deploy"}, skillNames(set))
+			require.Len(t, set.Agents, 1)
+			assert.Equal(t, "Review it.", set.Agents[0].Prompt)
+		})
+	}
+}
+
+func TestWrite_FailsOnTwoNamesThatDifferOnlyInCase(t *testing.T) {
+	tests := []struct {
+		name string
+		set  def.Set
+	}{
+		{
+			name: "skills",
+			set: def.Set{Skills: []def.Skill{
+				{Name: "Deploy", Description: "D.", Body: "B."},
+				{Name: "deploy", Description: "D.", Body: "B."},
+			}},
+		},
+		{
+			name: "agents",
+			set: def.Set{Agents: []def.Agent{
+				{Name: "Reviewer", Description: "D.", Prompt: "P."},
+				{Name: "reviewer", Description: "D.", Prompt: "P."},
+			}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useTemp(t)
+
+			_, err := defsdir.Write(tt.set, encoder{"test"})
+
+			require.Error(t, err)
+			assert.NotErrorIs(t, err, fs.ErrPermission)
+		})
+	}
+}
+
+// skillNames returns the names of the skills of set.
+func skillNames(set def.Set) []string {
+	var out []string
+	for _, s := range set.Skills {
+		out = append(out, s.Name)
+	}
+	return out
+}
+
+// writeFile writes text to path, with its folders.
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte(text), 0o644))
 }

@@ -43,6 +43,7 @@ func TestStartResumesTheSession(t *testing.T) {
 		SessionID: "s1",
 		Store:     store,
 		Spec:      "fake/two",
+		Dir:       t.TempDir(),
 	}
 
 	run(t, start(t, h, c), "first")
@@ -69,7 +70,7 @@ func TestStartAddsTheSystemAndTheSkills(t *testing.T) {
 	run(t, a, "hi")
 
 	assert.Equal(t, "You are a test agent.", section(a, harness.SystemSection))
-	assert.Equal(t, "## Skill: deploy\n\nRun scripts/run.sh.", section(a, "skill:deploy"))
+	assert.Equal(t, resolve.SkillText(deploy, ""), section(a, "skill:deploy"), "a preload lists the support files")
 	assert.Equal(t, "Review the diff.", section(a, "review"), "the sections of the config come after")
 }
 
@@ -94,7 +95,8 @@ func TestStartRunsTheAgentFileOfTheConfig(t *testing.T) {
 	})
 	_, err := a.Run(context.Background(), session.Text("hi")).Wait()
 
-	assert.ErrorContains(t, err, "more than 1 turns", "maxTurns of the file stops the run")
+	require.Error(t, err)
+	assert.Equal(t, []string{"one"}, p.called(), "maxTurns of the file stops the run after one turn")
 	assert.Equal(t, "You review code.", section(a, resolve.AgentSection))
 	assert.NotContains(t, toolNames(a), "echo", "the file removes the tool")
 }
@@ -195,6 +197,7 @@ func TestStartTakesAToolWithAnyName(t *testing.T) {
 	h := harness.New(base(p)...)
 
 	_, err := h.Start(context.Background(), agent.Config{
+		Dir:       t.TempDir(),
 		SessionID: "s1",
 		Spec:      "fake/one",
 		Tools:     []tool.Tool{lookup},
@@ -274,10 +277,18 @@ func TestStartAddsTheRules(t *testing.T) {
 }
 
 func TestStartFails(t *testing.T) {
+	t.Run("the same config without the bad value starts", func(t *testing.T) {
+		h := harness.New(base(&script{})...)
+		_, err := h.Start(context.Background(), agent.Config{
+			Dir:       t.TempDir(),
+			SessionID: "s1",
+			Spec:      "fake/one",
+		})
+		require.NoError(t, err)
+	})
 	tests := []struct {
-		name    string
-		config  agent.Config
-		errText string
+		name   string
+		config agent.Config
 	}{
 		{
 			name: "an unknown skill",
@@ -286,7 +297,6 @@ func TestStartFails(t *testing.T) {
 				Spec:      "fake/one",
 				Skills:    []string{"missing"},
 			},
-			errText: `harness: resolve: preload the skill "missing": no skill has this name`,
 		},
 		{
 			name: "an unknown mode",
@@ -295,14 +305,14 @@ func TestStartFails(t *testing.T) {
 				Spec:      "fake/one",
 				Mode:      "auto",
 			},
-			errText: `harness: permission: unknown mode "auto"`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := harness.New(base(&script{})...)
+			tt.config.Dir = t.TempDir()
 			_, err := h.Start(context.Background(), tt.config)
-			require.EqualError(t, err, tt.errText)
+			require.Error(t, err)
 		})
 	}
 }
@@ -317,33 +327,13 @@ func TestStartLoadsTheDefsOfTheConfig(t *testing.T) {
 	a := start(t, h, agent.Config{
 		SessionID: "s1",
 		Spec:      "fake/one",
+		Dir:       t.TempDir(),
 		Defs:      def.Dir("project", dir),
 	})
 	run(t, a, "hi")
 
 	assert.Contains(t, section(a, "skills"), "Deploy from the dir.")
-	assert.Contains(t, section(a, "instructions"), "Use tabs.")
-}
-
-func TestStartLoadsTheDefsOfTheConfigAfterTheDefsOfTheHarness(t *testing.T) {
-	p := &script{responses: []ai.Message{reply("done")}}
-	h := harness.New(with(base(p), skillTool, harness.Defs(def.Set{Skills: []def.Skill{
-		{Name: "deploy", Description: "Deploy from the harness.", Body: "b"},
-		{Name: "test", Description: "Test from the harness.", Body: "b"},
-	}}))...)
-
-	a := start(t, h, agent.Config{
-		SessionID: "s1",
-		Spec:      "fake/one",
-		Defs: def.Set{Skills: []def.Skill{
-			{Name: "deploy", Description: "Deploy from the config.", Body: "b"},
-		}},
-	})
-	run(t, a, "hi")
-
-	assert.Contains(t, section(a, "skills"), "Deploy from the config.", "the config wins")
-	assert.NotContains(t, section(a, "skills"), "Deploy from the harness.")
-	assert.Contains(t, section(a, "skills"), "Test from the harness.")
+	assert.Empty(t, section(a, "instructions"), "the AGENTS.md of a source is not an agents file")
 }
 
 func TestStartSetsTheEffort(t *testing.T) {

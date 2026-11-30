@@ -20,23 +20,20 @@ func (s failingSource) Load(context.Context) (def.Set, error) {
 
 func TestLayers_LaterItemWinsAndTheEarlierItemGoes(t *testing.T) {
 	low := def.Set{
-		Instructions: []def.Instruction{{Path: "low", Text: "low"}},
-		Agents:       []def.Agent{{Name: "a", Prompt: "low"}, {Name: "b", Prompt: "low"}},
-		Skills:       []def.Skill{{Name: "x", Body: "low"}, {Name: "y", Body: "low"}},
+		Agents: []def.Agent{{Name: "a", Prompt: "low"}, {Name: "b", Prompt: "low"}},
+		Skills: []def.Skill{{Name: "x", Body: "low"}, {Name: "y", Body: "low"}},
 	}
 	high := def.Set{
-		Instructions: []def.Instruction{{Path: "high", Text: "high"}},
-		Agents:       []def.Agent{{Name: "a", Prompt: "high"}},
-		Skills:       []def.Skill{{Name: "x", Body: "high"}},
+		Agents: []def.Agent{{Name: "a", Prompt: "high"}},
+		Skills: []def.Skill{{Name: "x", Body: "high"}},
 	}
 
 	set, err := def.Layers(low, high).Load(t.Context())
 
 	require.NoError(t, err)
 	want := def.Set{
-		Instructions: []def.Instruction{{Path: "low", Text: "low"}, {Path: "high", Text: "high"}},
-		Agents:       []def.Agent{{Name: "b", Prompt: "low"}, {Name: "a", Prompt: "high"}},
-		Skills:       []def.Skill{{Name: "y", Body: "low"}, {Name: "x", Body: "high"}},
+		Agents: []def.Agent{{Name: "b", Prompt: "low"}, {Name: "a", Prompt: "high"}},
+		Skills: []def.Skill{{Name: "y", Body: "low"}, {Name: "x", Body: "high"}},
 	}
 	assert.Equal(t, want, set)
 }

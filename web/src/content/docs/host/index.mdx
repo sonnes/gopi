@@ -68,7 +68,7 @@ For a bad config, `Create` returns an error that wraps `host.ErrInvalid`, and ma
 ```go
 h, err := host.Open(ctx, cat,
 	host.Tools(harness.Coding()...),
-	host.Defs(def.Layers(def.Dir("team", teamDir), def.Dir("project", repoDir))),
+	host.Defs(def.Layers(def.Dir("team", teamDir), def.Dir("repo", repoDir))),
 )
 if err != nil {
 	log.Fatal(err)
@@ -87,7 +87,7 @@ s, err := h.Create(ctx, host.Config{
 - The mode of the file can only make the mode of the config stricter.
 - The prompt of the file goes first in the prompt, then the body of each skill of `Skills` and of the `skills` key of the file.
 
-If two sources have the agent, the later source wins. A name that the definitions do not have fails the first run, and not `Create`. Claude Code and Codex read the definitions from a written folder, and they also keep their own skills and subagents. A message that starts with `/` and the name of a skill, such as `/deploy now`, loads that skill in each driver.
+If two sources have the agent, the later source wins. A name that the definitions do not have fails the start of the agent. `Create` starts the agent, so `Create` returns this error. The session stays, and the next message starts the agent again. Claude Code and Codex read the definitions from a written folder, and they also keep their own skills and subagents. A message that starts with `/` and the name of a skill, such as `/deploy now`, loads that skill in each driver.
 
 ## Send a Message
 

@@ -46,6 +46,14 @@ func (a *Agent) Continue(ctx context.Context) *agent.Stream {
 // stops the idle reader, runs, and starts the idle reader again if the
 // CLI goes on.
 func (a *Agent) runWith(ctx context.Context, push func(agent.Event), entries []session.Entry) ([]ai.Message, error) {
+	cfg, err := a.config(ctx)
+	if err != nil {
+		em, startErr := a.core.Start(push)
+		if startErr != nil {
+			return nil, startErr
+		}
+		return em.Finish(ctx, ai.Usage{}, err)
+	}
 	// A run with input gets the sections. The turn of Continue has no
 	// input to carry a change.
 	if entries == nil {
@@ -53,20 +61,22 @@ func (a *Agent) runWith(ctx context.Context, push func(agent.Event), entries []s
 		if err != nil {
 			return nil, err
 		}
-		return a.drive(ctx, em, nil, nil, false)
+		return a.drive(ctx, em, cfg, nil, nil, false)
 	}
-	em, change, err := a.core.StartInput(ctx, push, a.cfg.Sections)
+	em, change, err := a.core.StartInput(ctx, push, cfg.Sections)
 	if err != nil {
 		return nil, err
 	}
-	return a.drive(ctx, em, entries, change, false)
+	return a.drive(ctx, em, cfg, entries, change, false)
 }
 
 // drive runs entries on the CLI, after the lines that the idle reader
-// kept. With command, entries are a command of the CLI.
+// kept. If no CLI runs, drive starts the CLI of cfg. With command,
+// entries are a command of the CLI.
 func (a *Agent) drive(
 	ctx context.Context,
 	em *cliagent.Emitter,
+	cfg config,
 	entries []session.Entry,
 	change *ai.Message,
 	command bool,
@@ -74,7 +84,7 @@ func (a *Agent) drive(
 	kept := a.pauseIdle()
 	// Start the CLI before the input, so that a failed start stores
 	// no input that the CLI never got.
-	proc, err := a.ensure(ctx)
+	proc, err := a.ensure(ctx, cfg)
 	if err != nil {
 		a.endBackground()
 		return em.Finish(ctx, ai.Usage{}, err)
@@ -251,15 +261,15 @@ func (a *Agent) requeue(lines []*line) {
 
 // signalWake calls the Wake function, if the agent has one.
 func (a *Agent) signalWake() {
-	if a.cfg.Wake != nil {
-		a.cfg.Wake()
+	if wake := a.cfgs.Base().Wake; wake != nil {
+		wake()
 	}
 }
 
 // sendIdle sends an event between runs to the Idle function.
 func (a *Agent) sendIdle(ev agent.Event) {
-	if a.cfg.Idle != nil {
-		a.cfg.Idle(ev)
+	if idle := a.cfgs.Base().Idle; idle != nil {
+		idle(ev)
 	}
 }
 

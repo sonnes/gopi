@@ -2,7 +2,6 @@ package codex
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"path"
@@ -22,27 +21,20 @@ const (
 	roleExt   = ".toml"
 )
 
-// writeDefs loads the Defs of the config and writes the skills and the
-// roles. It returns the set, the folder of the skills, and the agents
-// table of the next thread. A thread reads a role from its file, so
-// each role needs a file.
-func (a *Agent) writeDefs(ctx context.Context) (def.Set, string, map[string]any, error) {
-	set := def.Set{}
-	if a.cfg.Defs != nil {
-		loaded, err := a.cfg.Defs.Load(ctx)
-		if err != nil {
-			return def.Set{}, "", nil, err
-		}
-		set = loaded
-	}
-	folder, err := defsdir.Write(set, encoder{spec: a.cfg.Spec})
+// writeDefs writes the skills and the roles of the set of cfg. It
+// returns the folder of the skills and the agents table of the next
+// thread. A thread reads a role from its file, so each role needs a
+// file.
+func writeDefs(cfg config) (string, map[string]any, error) {
+	set := cfg.set
+	folder, err := defsdir.Write(set, cfg.enc)
 	if err != nil || folder == "" {
-		return set, "", nil, err
+		return "", nil, err
 	}
 
 	var skillRoot string
 	if len(set.Skills) > 0 {
-		skillRoot = filepath.Join(folder, skillsDir)
+		skillRoot = defsdir.SkillsFolder(folder, cfg.enc)
 	}
 	var roles map[string]any
 	if len(set.Agents) > 0 {
@@ -55,7 +47,7 @@ func (a *Agent) writeDefs(ctx context.Context) (def.Set, string, map[string]any,
 			"config_file": file,
 		}
 	}
-	return set, skillRoot, roles, nil
+	return skillRoot, roles, nil
 }
 
 // encoder gives the files of a set in the layout of Codex: a skill
@@ -74,17 +66,16 @@ type encoder struct {
 
 func (encoder) Name() string { return cliName }
 
+func (encoder) SkillsDir() string { return skillsDir }
+
+func (encoder) Skill(s def.Skill) def.Skill {
+	s.Model = ""
+	s.AllowedTools = nil
+	return s
+}
+
 func (e encoder) Files(set def.Set) (map[string]defsdir.File, error) {
-	skills := make([]def.Skill, len(set.Skills))
-	for i, s := range set.Skills {
-		s.Model = ""
-		s.AllowedTools = nil
-		skills[i] = s
-	}
 	files := map[string]defsdir.File{}
-	if err := defsdir.AddSkills(files, skillsDir, skills); err != nil {
-		return nil, err
-	}
 	for _, a := range set.Agents {
 		if err := defsdir.CheckName(a.Name); err != nil {
 			return nil, err
@@ -98,7 +89,6 @@ func (e encoder) Files(set def.Set) (map[string]defsdir.File, error) {
 	return files, nil
 }
 
-// rolePath returns the path of the role file of the agent name.
 func rolePath(name string) string {
 	return path.Join(rolesDir, name+roleExt)
 }

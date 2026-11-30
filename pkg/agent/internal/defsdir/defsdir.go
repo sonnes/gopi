@@ -2,9 +2,9 @@
 // the CLI reads. The driver of each CLI gives an [Encoder], and calls
 // [Write] at each start of the CLI:
 //
-//	dir, err := defsdir.Write(plan.Defs, encoder{})
+//	dir, err := defsdir.Write(plan.Set, enc)
 //
-// The folder is $TMPDIR/gopi-defs/<name>-<hash>, where the hash covers
+// The folder is $TMPDIR/gopi-defs-<uid>/<name>-<hash>, where the hash covers
 // the files of the encoder. Sessions with the same definitions share one
 // folder, and an edit of a definition gives a new folder at the next
 // start. No session creates or removes a folder, so a caller has no
@@ -12,6 +12,7 @@
 package defsdir
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
@@ -23,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,13 +32,20 @@ import (
 	"github.com/sonnes/gopi/pkg/def"
 )
 
-// rootName is the folder in [os.TempDir] that holds each folder of
-// definitions.
-const rootName = "gopi-defs"
+// rootPrefix starts the name of the root, the folder in [os.TempDir]
+// that holds each folder of definitions.
+const rootPrefix = "gopi-defs-"
+
+// rootName returns the name of the root of the user. Each user then has
+// a root, so on a shared /tmp another user cannot make the root first.
+func rootName() string {
+	return rootPrefix + strconv.Itoa(os.Getuid())
+}
 
 // The modes of the files and the folders. The written files and
-// folders are read only, so an agent cannot change a definition that
-// another session shares. openPerm is the mode of the root, and of a
+// folders are read only, so a stray write fails. The owner can still
+// change them, so [Write] compares a folder with the files before it
+// uses the folder again. openPerm is the mode of the root, and of a
 // folder while Write fills it or removes it.
 const (
 	openPerm = 0o700
@@ -60,12 +69,33 @@ type File struct {
 }
 
 // Encoder gives the files of a set in the layout that one CLI reads.
+// [Write] adds the skills with [AddSkills] under SkillsDir, so an
+// encoder gives each other file.
 type Encoder interface {
 	// Name is the name of the CLI, such as "claude". It starts the
 	// name of the folder, and the hash covers it.
 	Name() string
-	// Files returns each file by its slash-separated path in the folder.
+	// SkillsDir is the slash-separated path of the skills in the
+	// folder. The folder of a skill is SkillsDir and the name of the
+	// skill, as [SkillFolder] gives it.
+	SkillsDir() string
+	// Skill returns s with the keys that the CLI reads.
+	Skill(s def.Skill) def.Skill
+	// Files returns each file other than a skill, by its
+	// slash-separated path in the folder.
 	Files(set def.Set) (map[string]File, error)
+}
+
+// SkillsFolder returns the folder of the skills in dir, a folder of
+// [Write] with enc.
+func SkillsFolder(dir string, enc Encoder) string {
+	return filepath.Join(dir, filepath.FromSlash(enc.SkillsDir()))
+}
+
+// SkillFolder returns the folder of the skill name in dir, a folder of
+// [Write] with enc.
+func SkillFolder(dir string, enc Encoder, name string) string {
+	return filepath.Join(SkillsFolder(dir, enc), name)
 }
 
 // swept holds each root that this process swept.
@@ -73,7 +103,9 @@ var swept sync.Map
 
 // Write writes the files of enc for set, and returns the folder. A set
 // with no skill and no agent gives "" and no folder. If the folder
-// exists, Write writes nothing. Each call touches the folder, and the
+// exists and holds the same files, Write writes nothing. If a file of
+// the folder differs, is missing, or is extra, Write makes the folder
+// again. Each call touches the folder, and the
 // first call of the process in a root removes each folder that no call
 // touched for 7 days. A folder that no call touched for 7 days can go
 // away while a call uses it again.
@@ -82,15 +114,21 @@ var swept sync.Map
 // /tmp, and give the CLI their own definitions. So Write fails with an
 // [UnsafeFolderError] if the root or the folder is a symbolic link, is
 // not a folder, has another owner, or lets the group or others write it.
+//
+// Write fails on two agent names or two skill names that differ only in
+// case, because they are one file on a disk that ignores case.
 func Write(set def.Set, enc Encoder) (string, error) {
 	if len(set.Skills) == 0 && len(set.Agents) == 0 {
 		return "", nil
+	}
+	if err := checkCase(set); err != nil {
+		return "", err
 	}
 	name := enc.Name()
 	if err := CheckName(name); err != nil {
 		return "", fmt.Errorf("defsdir: the encoder: %w", err)
 	}
-	files, err := enc.Files(set)
+	files, err := encode(set, enc)
 	if err != nil {
 		return "", fmt.Errorf("defsdir: %w", err)
 	}
@@ -100,7 +138,7 @@ func Write(set def.Set, enc Encoder) (string, error) {
 		}
 	}
 
-	root := filepath.Join(os.TempDir(), rootName)
+	root := filepath.Join(os.TempDir(), rootName())
 	if err := os.MkdirAll(root, openPerm); err != nil {
 		return "", fmt.Errorf("defsdir: %w", err)
 	}
@@ -118,6 +156,26 @@ func Write(set def.Set, enc Encoder) (string, error) {
 		sweep(root, time.Now().Add(-unusedAfter))
 	}
 	return dir, nil
+}
+
+// encode returns the files of enc for set, with the skills under
+// enc.SkillsDir().
+func encode(set def.Set, enc Encoder) (map[string]File, error) {
+	files, err := enc.Files(set)
+	if err != nil {
+		return nil, err
+	}
+	if files == nil {
+		files = map[string]File{}
+	}
+	skills := make([]def.Skill, len(set.Skills))
+	for i, s := range set.Skills {
+		skills[i] = enc.Skill(s)
+	}
+	if err := AddSkills(files, enc.SkillsDir(), skills); err != nil {
+		return nil, err
+	}
+	return files, nil
 }
 
 // hash returns the hash of name and of each file, sorted by path, with
@@ -143,17 +201,27 @@ func hash(name string, files map[string]File) string {
 	return hex.EncodeToString(h.Sum(nil)[:hashBytes])
 }
 
-// ensure makes dir hold files, and touches it. It writes a temporary
-// sibling and renames it to dir, so a reader never sees a part of the
-// files. If another process renames its sibling first, ensure uses the
-// folder of that process.
+// ensure makes dir hold files, and touches it. If dir holds other
+// files, ensure moves it away first. It writes a temporary sibling and
+// renames it to dir, so a reader never sees a part of the files. If
+// another process renames its sibling first, ensure uses the folder of
+// that process.
 func ensure(dir string, files map[string]File) error {
 	exists, err := checkFolder(dir)
 	if err != nil {
 		return err
 	}
 	if exists {
-		return touch(dir)
+		same, err := holds(dir, files)
+		if err != nil {
+			return err
+		}
+		if same {
+			return touch(dir)
+		}
+		if err := discard(dir); err != nil {
+			return err
+		}
 	}
 	tmp, err := os.MkdirTemp(filepath.Dir(dir), "."+filepath.Base(dir)+"-")
 	if err != nil {
@@ -170,8 +238,117 @@ func ensure(dir string, files map[string]File) error {
 		if err := remove(tmp); err != nil {
 			return err
 		}
+		same, err := holds(dir, files)
+		if err != nil {
+			return err
+		}
+		if !same {
+			return fmt.Errorf("the folder %s changed during the write", dir)
+		}
 	}
 	return touch(dir)
+}
+
+// discard moves dir into a new temporary sibling, then removes the
+// sibling. The move frees the name at once, also if the remove fails.
+// A move to another folder writes dir, so discard opens dir first.
+func discard(dir string) error {
+	old, err := os.MkdirTemp(filepath.Dir(dir), "."+filepath.Base(dir)+"-old-")
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, openPerm); err != nil {
+		return errors.Join(err, remove(old))
+	}
+	if err := os.Rename(dir, filepath.Join(old, filepath.Base(dir))); err != nil {
+		return errors.Join(err, remove(old))
+	}
+	return remove(old)
+}
+
+// holds reports whether dir holds files and nothing else, each with its
+// data and its mode, and each folder with dirPerm.
+func holds(dir string, files map[string]File) (bool, error) {
+	seen := 0
+	same := true
+	walk := func(path string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		if e.IsDir() {
+			same = info.Mode().Perm() == dirPerm
+			return stopIfNot(same)
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		f, ok := files[filepath.ToSlash(rel)]
+		same = ok && info.Mode().IsRegular() && info.Mode().Perm() == filePermOf(f)
+		if same {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			same = bytes.Equal(data, f.Data)
+		}
+		seen++
+		return stopIfNot(same)
+	}
+	if err := filepath.WalkDir(dir, walk); err != nil && err != fs.SkipAll {
+		return false, err
+	}
+	return same && seen == len(files), nil
+}
+
+func stopIfNot(same bool) error {
+	if same {
+		return nil
+	}
+	return fs.SkipAll
+}
+
+func filePermOf(f File) fs.FileMode {
+	if f.Exec {
+		return execPerm
+	}
+	return filePerm
+}
+
+// checkCase returns an error for two agent names or two skill names of
+// set that differ only in case.
+func checkCase(set def.Set) error {
+	skills := make([]string, len(set.Skills))
+	for i, s := range set.Skills {
+		skills[i] = s.Name
+	}
+	agents := make([]string, len(set.Agents))
+	for i, a := range set.Agents {
+		agents[i] = a.Name
+	}
+	return errors.Join(
+		caseClash("skill", skills),
+		caseClash("agent", agents),
+	)
+}
+
+// caseClash returns an error for the first two names that differ only
+// in case. kind names the kind of the names.
+func caseClash(kind string, names []string) error {
+	seen := map[string]string{}
+	for _, name := range names {
+		key := strings.ToLower(name)
+		other, ok := seen[key]
+		if ok && other != name {
+			return fmt.Errorf("defsdir: the %s names %q and %q differ only in case", kind, other, name)
+		}
+		seen[key] = name
+	}
+	return nil
 }
 
 // writeFiles writes files to dir, then makes each folder read only.
@@ -181,11 +358,7 @@ func writeFiles(dir string, files map[string]File) error {
 		if err := os.MkdirAll(filepath.Dir(target), openPerm); err != nil {
 			return err
 		}
-		perm := fs.FileMode(filePerm)
-		if f.Exec {
-			perm = execPerm
-		}
-		if err := os.WriteFile(target, f.Data, perm); err != nil {
+		if err := os.WriteFile(target, f.Data, filePermOf(f)); err != nil {
 			return err
 		}
 	}

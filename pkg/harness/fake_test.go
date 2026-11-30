@@ -122,6 +122,9 @@ func config(t *testing.T) agent.Config {
 // start starts the session of c on h, and returns its agent.
 func start(t *testing.T, h *harness.Harness, c agent.Config) *agent.Agent {
 	t.Helper()
+	if c.Dir == "" {
+		c.Dir = t.TempDir()
+	}
 	r, err := h.Start(context.Background(), c)
 	require.NoError(t, err)
 	a, ok := r.(*agent.Agent)
@@ -180,6 +183,9 @@ func assemblyOf(t *testing.T, opts []harness.Option, c agent.Config) *harness.As
 	capture := func(_ context.Context, asm *harness.Assembly) ([]session.Entry, error) {
 		seen = asm
 		return nil, nil
+	}
+	if c.Dir == "" {
+		c.Dir = t.TempDir()
 	}
 	h := harness.New(with(opts, harness.Seed(capture))...)
 	_, err := h.New(context.Background(), c)

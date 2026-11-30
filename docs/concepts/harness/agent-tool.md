@@ -28,7 +28,7 @@ sequenceDiagram
 
 ## Design
 
-- A child is an assembly of the same harness with the subagent on top, so it has the same definitions, catalog, store, and seeders, and the harness has one path to build an agent.
+- A child is an assembly of the same harness with the plan of `resolve.Subagent`. The agent tool gets a function that starts it, so the child has the definitions, the agents files, the catalog, the store, and the MCP sessions of its parent, and the harness has one path to build an agent.
 - A child keeps its log in its own session of the store, so the history of the parent holds only the result, and a UI can open the child. The child log comes from [Codex](https://github.com/openai/codex/blob/8270a7c74d73ace00d93cdc5939a06c6cb811b1c/codex-rs/core/src/agent/control.rs) and [oh-my-pi](https://github.com/can1357/oh-my-pi/blob/06aecdd51f07e689e970ceaa180abe2be0c14bbb/packages/coding-agent/src/task/executor.ts).
 - The ID of a child is a UUIDv5 of the parent ID, the name, and random hex. The `resume` input reads the `Parent` value of the child to make sure that the child belongs to the current session.
 - The result has the usage and the `agent_id`, so the model knows what the task cost and how to continue it. The `agent_id` comes from [Claude Code](https://web.archive.org/web/20261024135648/https://code.claude.com/docs/en/sub-agents).

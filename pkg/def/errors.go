@@ -6,7 +6,7 @@ import "fmt"
 // SKILL.md with no description or an agent file with a bad bool. A
 // reader puts it in [Set.Errors] and reads the other files.
 type FileError struct {
-	// Path is the path of the file, as [Agent.Path] gives it.
+	// Path is the path of the file in its source.
 	Path string
 	// Err is the cause.
 	Err error

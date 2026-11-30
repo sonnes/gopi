@@ -38,7 +38,7 @@ func SkillTool() Binder {
 	return unbound{
 		name: tool.Skill,
 		bind: func(a *Assembly) (tool.Tool, error) {
-			if t := newSkillTool(a.defs); t != nil {
+			if t := newSkillTool(a.plan.Set); t != nil {
 				return t, nil
 			}
 			return nil, nil
@@ -47,13 +47,13 @@ func SkillTool() Binder {
 }
 
 // AgentTool returns the agent tool. It binds to the subagents of the
-// assembly, and gives no tool to an assembly with no subagent or to the
-// assembly of a subagent.
+// assembly, and gives no tool to an assembly with no subagent, such as
+// the assembly of a subagent.
 func AgentTool() Binder {
 	return unbound{
 		name: tool.Agent,
 		bind: func(a *Assembly) (tool.Tool, error) {
-			if !a.agentTool() {
+			if len(a.Agents) == 0 {
 				return nil, nil
 			}
 			return newAgentTool(a), nil

@@ -14,6 +14,7 @@ import (
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/harness"
 	"github.com/sonnes/gopi/pkg/internal/resolve"
+	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
 )
@@ -43,21 +44,23 @@ func childConfig(t *testing.T, c agent.Config, m ai.Message) agent.Config {
 	return c
 }
 
-// taskHarness returns a harness with the subagents agents and the model
+// agentHarness returns a harness with the agent tool and the model
 // script p.
-func taskHarness(p *script, agents ...def.Agent) *harness.Harness {
-	return harness.New(with(base(p), agentTool, harness.Defs(def.Set{Agents: agents}))...)
+func agentHarness(p *script) *harness.Harness {
+	return harness.New(with(base(p), agentTool)...)
 }
 
-// taskConfig returns the config of the session s1 of a test over store.
-func taskConfig(t *testing.T, store session.Storer) agent.Config {
+// agentConfig returns the config of the session s1 of a test over store,
+// with the subagents agents.
+func agentConfig(t *testing.T, store session.Storer, agents ...def.Agent) agent.Config {
 	t.Helper()
 	c := config(t)
 	c.Store = store
+	c.Defs = def.Set{Agents: agents}
 	return c
 }
 
-func TestTaskRunsTheSubagentInAChildSession(t *testing.T) {
+func TestAgentToolRunsTheSubagentInAChildSession(t *testing.T) {
 	ctx := context.Background()
 	store := session.NewMemoryStore()
 	p := &script{responses: []ai.Message{
@@ -65,8 +68,8 @@ func TestTaskRunsTheSubagentInAChildSession(t *testing.T) {
 		reply("2 problems"),
 		reply("done"),
 	}}
-	h := taskHarness(p, reviewer)
-	c := taskConfig(t, store)
+	h := agentHarness(p)
+	c := agentConfig(t, store, reviewer)
 
 	a := start(t, h, c)
 	run(t, a, "fix it")
@@ -92,9 +95,9 @@ func TestTaskRunsTheSubagentInAChildSession(t *testing.T) {
 	assert.NotContains(t, toolNames(child), "agent", "a child cannot start a subagent")
 }
 
-func TestTaskListsTheSubagents(t *testing.T) {
+func TestAgentToolListsTheSubagents(t *testing.T) {
 	p := &script{responses: []ai.Message{reply("hi")}}
-	a, err := taskHarness(p, reviewer).New(context.Background(), config(t))
+	a, err := agentHarness(p).New(context.Background(), agentConfig(t, nil, reviewer))
 	require.NoError(t, err)
 	run(t, a, "hello")
 
@@ -102,15 +105,15 @@ func TestTaskListsTheSubagents(t *testing.T) {
 	assert.Contains(t, toolNames(a), "agent")
 }
 
-func TestTaskResumesAChild(t *testing.T) {
+func TestAgentToolResumesAChild(t *testing.T) {
 	store := session.NewMemoryStore()
 	p := &script{responses: []ai.Message{
 		callTool("c1", "agent", `{"agent":"reviewer","prompt":"first"}`),
 		reply("one"),
 		reply("ok"),
 	}}
-	h := taskHarness(p, reviewer)
-	c := taskConfig(t, store)
+	h := agentHarness(p)
+	c := agentConfig(t, store, reviewer)
 	a := start(t, h, c)
 	run(t, a, "go")
 	id := childID(t, toolResult(t, a))
@@ -134,15 +137,15 @@ func TestTaskResumesAChild(t *testing.T) {
 	assert.Equal(t, []string{"first", "second"}, inputs)
 }
 
-func TestTaskResumesOnlyItsOwnChild(t *testing.T) {
+func TestAgentToolResumesOnlyItsOwnChild(t *testing.T) {
 	store := session.NewMemoryStore()
 	p := &script{responses: []ai.Message{
 		callTool("c1", "agent", `{"agent":"reviewer","prompt":"first"}`),
 		reply("one"),
 		reply("ok"),
 	}}
-	h := taskHarness(p, reviewer)
-	c := taskConfig(t, store)
+	h := agentHarness(p)
+	c := agentConfig(t, store, reviewer)
 	otherConfig := c
 	otherConfig.SessionID = "s2"
 	other := start(t, h, otherConfig)
@@ -161,7 +164,7 @@ func TestTaskResumesOnlyItsOwnChild(t *testing.T) {
 	assert.Contains(t, result.Text(), "is not a subagent of this session")
 }
 
-func TestTaskErrors(t *testing.T) {
+func TestAgentToolErrors(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
@@ -178,7 +181,7 @@ func TestTaskErrors(t *testing.T) {
 				callTool("c1", "agent", tt.input),
 				reply("done"),
 			}}
-			a := start(t, taskHarness(p, reviewer), taskConfig(t, session.NewMemoryStore()))
+			a := start(t, agentHarness(p), agentConfig(t, session.NewMemoryStore(), reviewer))
 			run(t, a, "go")
 
 			result := toolResult(t, a)
@@ -188,7 +191,7 @@ func TestTaskErrors(t *testing.T) {
 	}
 }
 
-func TestTaskGivesTheChildOnlyItsTools(t *testing.T) {
+func TestAgentToolGivesTheChildOnlyItsTools(t *testing.T) {
 	other := tool.New("other", func(_ context.Context, in echoInput) (string, error) {
 		return in.S, nil
 	}, tool.Description("Another tool."))
@@ -201,10 +204,9 @@ func TestTaskGivesTheChildOnlyItsTools(t *testing.T) {
 	}}
 	store := session.NewMemoryStore()
 	h := harness.New(with(base(p), agentTool,
-		harness.Defs(def.Set{Agents: []def.Agent{limited}}),
 		harness.Toolset(harness.Tools(echo, other)),
 	)...)
-	c := taskConfig(t, store)
+	c := agentConfig(t, store, limited)
 
 	a := start(t, h, c)
 	run(t, a, "go")
@@ -213,7 +215,7 @@ func TestTaskGivesTheChildOnlyItsTools(t *testing.T) {
 	assert.Equal(t, []string{"echo"}, toolNames(child))
 }
 
-func TestTaskKeepsAToolWithContent(t *testing.T) {
+func TestAgentToolKeepsAToolWithContent(t *testing.T) {
 	other := tool.New("other", func(_ context.Context, in echoInput) (string, error) {
 		return in.S, nil
 	}, tool.Description("Another tool."))
@@ -227,10 +229,9 @@ func TestTaskKeepsAToolWithContent(t *testing.T) {
 	}}
 	store := session.NewMemoryStore()
 	h := harness.New(with(base(p), agentTool,
-		harness.Defs(def.Set{Agents: []def.Agent{limited}}),
 		harness.Toolset(harness.Tools(echo, other)),
 	)...)
-	c := taskConfig(t, store)
+	c := agentConfig(t, store, limited)
 
 	a := start(t, h, c)
 	run(t, a, "go")
@@ -239,7 +240,7 @@ func TestTaskKeepsAToolWithContent(t *testing.T) {
 	assert.Equal(t, []string{"echo"}, toolNames(child))
 }
 
-func TestTaskRunsTheChildOnItsModel(t *testing.T) {
+func TestAgentToolRunsTheChildOnItsModel(t *testing.T) {
 	tests := []struct {
 		name  string
 		model string
@@ -260,7 +261,7 @@ func TestTaskRunsTheChildOnItsModel(t *testing.T) {
 				reply("done"),
 				reply("ok"),
 			}}
-			a := start(t, taskHarness(p, sub), taskConfig(t, session.NewMemoryStore()))
+			a := start(t, agentHarness(p), agentConfig(t, session.NewMemoryStore(), sub))
 			run(t, a, "go")
 
 			assert.Equal(t, []string{"one", tt.want, "one"}, p.called())
@@ -268,9 +269,9 @@ func TestTaskRunsTheChildOnItsModel(t *testing.T) {
 	}
 }
 
-// TestTaskChildModelWithADriver checks that a driver of the same model
+// TestAgentToolChildModelWithADriver checks that a driver of the same model
 // ID does not change the model of a child.
-func TestTaskChildModelWithADriver(t *testing.T) {
+func TestAgentToolChildModelWithADriver(t *testing.T) {
 	sub := reviewer
 	sub.Model = "two"
 	p := &script{responses: []ai.Message{
@@ -282,19 +283,18 @@ func TestTaskChildModelWithADriver(t *testing.T) {
 	cat.RegisterDriver("cli", harness.New(), ai.Model{ID: "two"})
 	h := harness.New(with(base(p), agentTool,
 		harness.Catalog(cat),
-		harness.Defs(def.Set{Agents: []def.Agent{sub}}),
 	)...)
 
-	a, err := h.New(context.Background(), config(t))
+	a, err := h.New(context.Background(), agentConfig(t, nil, sub))
 	require.NoError(t, err)
 	run(t, a, "go")
 
 	assert.Equal(t, []string{"one", "two", "one"}, p.called())
 }
 
-// TestTaskFailsOnAnAmbiguousModel checks that a child with a model that
+// TestAgentToolFailsOnAnAmbiguousModel checks that a child with a model that
 // two providers serve does not run on the model of its parent.
-func TestTaskFailsOnAnAmbiguousModel(t *testing.T) {
+func TestAgentToolFailsOnAnAmbiguousModel(t *testing.T) {
 	sub := reviewer
 	sub.Model = "two"
 	p := &script{responses: []ai.Message{
@@ -305,10 +305,9 @@ func TestTaskFailsOnAnAmbiguousModel(t *testing.T) {
 	cat.RegisterTextProvider("other", p, ai.Model{ID: "two"})
 	h := harness.New(with(base(p), agentTool,
 		harness.Catalog(cat),
-		harness.Defs(def.Set{Agents: []def.Agent{sub}}),
 	)...)
 
-	a, err := h.New(context.Background(), config(t))
+	a, err := h.New(context.Background(), agentConfig(t, nil, sub))
 	require.NoError(t, err)
 	run(t, a, "go")
 
@@ -318,14 +317,14 @@ func TestTaskFailsOnAnAmbiguousModel(t *testing.T) {
 	assert.Equal(t, []string{"one", "one"}, p.called(), "no child runs")
 }
 
-func TestTaskSendsTheChildOnTheParentStream(t *testing.T) {
+func TestAgentToolSendsTheChildOnTheParentStream(t *testing.T) {
 	ctx := context.Background()
 	p := &script{responses: []ai.Message{
 		callTool("c1", "agent", `{"agent":"reviewer","description":"Review auth","prompt":"go"}`),
 		reply("done"),
 		reply("ok"),
 	}}
-	a := start(t, taskHarness(p, reviewer), taskConfig(t, session.NewMemoryStore()))
+	a := start(t, agentHarness(p), agentConfig(t, session.NewMemoryStore(), reviewer))
 
 	var (
 		start  agent.EventSubagentStart
@@ -368,14 +367,14 @@ func TestTaskSendsTheChildOnTheParentStream(t *testing.T) {
 	}, end)
 }
 
-func TestTaskOfAnUnsavedAgentCannotResume(t *testing.T) {
+func TestAgentToolOfAnUnsavedAgentCannotResume(t *testing.T) {
 	p := &script{responses: []ai.Message{
 		callTool("c1", "agent", `{"agent":"reviewer","prompt":"go"}`),
 		reply("done"),
 		callTool("c2", "agent", `{"agent":"reviewer","prompt":"go","resume":"x"}`),
 		reply("ok"),
 	}}
-	a, err := harness.New(with(base(p), agentTool, harness.Defs(def.Set{Agents: []def.Agent{reviewer}}))...).New(context.Background(), config(t))
+	a, err := agentHarness(p).New(context.Background(), agentConfig(t, nil, reviewer))
 	require.NoError(t, err)
 	run(t, a, "go")
 
@@ -404,10 +403,9 @@ func TestASubagentStartsUnderOnly(t *testing.T) {
 		Tools:       []string{"echo"},
 	}
 	h := harness.New(with(base(p), agentTool,
-		harness.Defs(def.Set{Agents: []def.Agent{echoer}}),
 		harness.Toolset(harness.Tools(echo, otherTool)),
 	)...)
-	c := taskConfig(t, store)
+	c := agentConfig(t, store, echoer)
 	c.ToolNames = []string{"echo", "other", "agent"}
 
 	a := start(t, h, c)
@@ -433,14 +431,43 @@ func TestASubagentFileWithAnUnknownToolFails(t *testing.T) {
 		Tools:       []string{"echo", "ech0"},
 	}
 	h := harness.New(with(base(p), agentTool,
-		harness.Defs(def.Set{Agents: []def.Agent{echoer}}),
 		harness.Toolset(harness.Tools(echo)),
 	)...)
 
-	a := start(t, h, taskConfig(t, session.NewMemoryStore()))
+	a := start(t, h, agentConfig(t, session.NewMemoryStore(), echoer))
 	run(t, a, "go")
 
 	result := toolResult(t, a)
 	assert.True(t, result.IsError)
 	assert.Contains(t, result.Text(), `"ech0" is not in the tool list`)
+}
+
+func TestADenyRuleOfTheFileOfASubagentBlocksAMatchingCall(t *testing.T) {
+	type bashInput struct {
+		Command string `json:"command"`
+	}
+	var ran []string
+	bash := tool.New(tool.Bash, func(_ context.Context, in bashInput) (string, error) {
+		ran = append(ran, in.Command)
+		return "ok", nil
+	}, tool.Description("Run a command."))
+	p := &script{responses: []ai.Message{
+		callTool("c1", "agent", `{"agent":"pusher","prompt":"push"}`),
+		callTool("c2", tool.Bash, `{"command":"git push origin main"}`),
+		callTool("c3", tool.Bash, `{"command":"git status"}`),
+		reply("child done"),
+		reply("done"),
+	}}
+	h := harness.New(with(base(p), agentTool, harness.Toolset(harness.Tools(bash)))...)
+	pusher := def.Agent{
+		Name:            "pusher",
+		Description:     "Push.",
+		DisallowedTools: []string{"Bash(git push *)"},
+	}
+	c := agentConfig(t, session.NewMemoryStore(), pusher)
+	c.Mode = permission.Bypass
+
+	run(t, start(t, h, c), "go")
+
+	assert.Equal(t, []string{"git status"}, ran, "the policy of the subagent denies git push, also in bypass mode")
 }

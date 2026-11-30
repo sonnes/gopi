@@ -64,10 +64,10 @@ type Agent struct {
 	// frontmatter.
 	Prompt string
 	// Scope is the scope of the source that read the agent, such as
-	// "user" or "project". It is empty for an agent in code.
+	// "user" or "repo". It is empty for an agent in code.
 	Scope string
-	// Path is the path of the agent file. It is empty for an agent in
-	// code.
+	// Path is the path of the agent file on disk. It is empty for an
+	// agent in code and for an agent of [FS].
 	Path string
 	// Extra holds each frontmatter key that no field takes, such as
 	// "mcpServers", "hooks", "memory", "color", and "isolation". It is

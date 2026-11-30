@@ -1,6 +1,6 @@
 ---
 title: Harness
-summary: A harness assembles a coding agent from options and the config of a session. It loads the instruction texts, the skills, and the subagents of its definition sources, and it checks each tool call against a permission mode and rules.
+summary: A harness assembles a coding agent from options and the config of a session. It reads the agents files, the skills, and the subagents of its project, and it checks each tool call against a permission mode and rules.
 ---
 
 import LayerStack from "../../../components/figures/LayerStack.astro";
@@ -49,20 +49,27 @@ The runner of `Start` is an `*agent.Agent`, so you read its events and its log a
 
 ## Definitions
 
-`Defs` takes one source of definitions. `def.Dir` reads the `agents/`, `skills/`, and `AGENTS.md` of one folder, and `def.Layers` merges the folders, lowest first:
+The harness reads the files of the `Dir` of the config, as a CLI does. For each folder from the root of the git repository down to `Dir`, it reads `CLAUDE.md` and `AGENTS.md`. Then it reads the agents, the skills, `CLAUDE.md`, and `AGENTS.md` of each folder that `DefsDirs` names, `.claude/` by default. If `Dir` is not in a repository, the harness reads only these files of `Dir`.
+
+The `Defs` of the config add more definitions, such as the user folder `~/.claude`. `AgentsFiles` adds more agents files before the files of the project, such as the `CLAUDE.md` of the user folder:
 
 ```go
-harness.Defs(def.Layers(
-	def.Dir("user", filepath.Join(home, ".claude")),
-	def.Dir("project", dir),
-)),
+user := filepath.Join(home, ".claude")
+h := harness.New(
+	harness.Catalog(cat),
+	harness.AgentsFiles(filepath.Join(user, "CLAUDE.md")),
+)
+a, err := h.Start(ctx, agent.Config{
+	Dir:  repo,
+	Defs: def.Dir("user", user),
+})
 ```
 
-Without `Defs`, the harness reads no file. If two folders have a skill or a subagent with one name, the later folder wins. `def.FS` reads the same layout from an `fs.FS`, such as an `embed.FS`. The first argument of `def.Dir` and `def.FS` is the scope that each definition of the folder gets. A file that does not parse goes in `Set.Errors`, and the other files still load. The `Defs` of the config go after the `Defs` of the harness.
+`def.Dir` reads the `agents/` and `skills/` of one folder, and `def.Layers` merges sources, lowest first. The order is the `Defs` of the config, then the repository, so a repository skill or subagent wins a name clash. Each driver reads the same order with `def.ForDir`. `def.FS` reads the same layout from an `fs.FS`, such as an `embed.FS`. The first argument of `def.Dir` and `def.FS` is the scope that each definition of the folder gets. A file that does not parse goes in `Set.Errors`, and the other files still load.
 
 ## Skills and Subagents
 
-A `def.Set` holds skills and subagents in code. It is a source too, so it goes in the `Defs` of the config, or in the layers of the harness:
+A `def.Set` holds skills and subagents in code. It is a source too, so it goes in the `Defs` of the config, or in a `def.Layers` there:
 
 ```go
 Defs: def.Set{Skills: []def.Skill{{
@@ -112,7 +119,7 @@ A tool of `Sandboxed` runs in a local sandbox in `Dir`, with no fence. To keep t
 
 A new session starts with the entries of `Seed`. Without `Seed`, `DefaultSeed` writes one entry with the working directory, the platform, and the date. `NoSeed` writes no entry.
 
-Each call of `New` or `Start` loads the source of `Defs` again, so an edit to `AGENTS.md` or a skill reaches the next agent. The other options are in [GoDoc](https://pkg.go.dev/github.com/sonnes/gopi/pkg/harness).
+Each call of `New` or `Start` reads the files and the definitions again, so an edit to `AGENTS.md` or a skill reaches the next agent. The other options are in [GoDoc](https://pkg.go.dev/github.com/sonnes/gopi/pkg/harness).
 
 ## Related
 

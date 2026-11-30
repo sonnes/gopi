@@ -1,11 +1,11 @@
 // Package def holds the file format of the definitions that an agent
-// runs with: the agents, the skills, and the instruction texts. A
+// runs with: the agents and the skills. A
 // [Source] gives them as a [Set]. [Dir] and [FS] read a folder, and
 // [Layers] merges sources, lowest first:
 //
 //	defs := def.Layers(
 //		def.Dir("user", filepath.Join(home, ".claude")),
-//		def.Dir("project", filepath.Join(repo, ".claude")),
+//		def.Dir("repo", filepath.Join(repo, ".claude")),
 //	)
 //
 // The package does not import the harness, the agent loop, or the
@@ -38,7 +38,7 @@
 //   - Give a folder on disk with [Dir], or to [FS] as the FS of an
 //     [os.Root], not as [os.DirFS]. See [Dir].
 //   - A folder that does not exist gives nothing. A home folder or a
-//     project folder is often absent, and that is not an error.
+//     repository folder is often absent, and that is not an error.
 //   - A file that does not parse, such as a SKILL.md with no
 //     description, goes to [Set.Errors], and the other files still
 //     load. One typo must not stop every session. A file that cannot be

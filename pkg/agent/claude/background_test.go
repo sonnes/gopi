@@ -38,6 +38,7 @@ func startBackground(t *testing.T) (*claude.Agent, *idleSink, []agent.Event, tim
 	idle := &idleSink{}
 	woke := newWakeSink()
 	a := claude.New(agent.Config{
+		Dir:  t.TempDir(),
 		Idle: idle.add,
 		Wake: woke.signal,
 	})

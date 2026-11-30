@@ -9,7 +9,6 @@ import (
 
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/ai"
-	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
 )
@@ -58,7 +57,8 @@ const agentsIntro = "A subagent does a task in its own context with the `agent` 
 // DefaultPrompt is the prompt builder that the harness uses when none
 // is set. It returns up to three sections, in this order:
 //
-//   - "instructions": the text of each instruction, in order.
+//   - "instructions": the text of each agents file of
+//     [Assembly.AgentsFiles], in order.
 //   - "skills": the name and the description of each skill that the
 //     model can call, not the body. It needs the skill tool.
 //   - "agents": the name and the description of each subagent. It
@@ -71,8 +71,8 @@ const agentsIntro = "A subagent does a task in its own context with the `agent` 
 // in the seed.
 func DefaultPrompt(_ context.Context, asm *Assembly) ([]ai.Section, error) {
 	var out []ai.Section
-	if len(asm.Instructions) > 0 {
-		out = append(out, ai.Section{Name: instructionsSection, Text: instructionsText(asm.Instructions)})
+	if len(asm.AgentsFiles) > 0 {
+		out = append(out, ai.Section{Name: instructionsSection, Text: agentsFilesText(asm.AgentsFiles)})
 	}
 
 	var skills []string
@@ -98,9 +98,9 @@ func DefaultPrompt(_ context.Context, asm *Assembly) ([]ai.Section, error) {
 	return out, nil
 }
 
-// instructionsText returns the instruction files as one text, each
-// with its path.
-func instructionsText(files []def.Instruction) string {
+// agentsFilesText returns the agents files as one text, each with its
+// path.
+func agentsFilesText(files []AgentsFile) string {
 	parts := make([]string, len(files))
 	for i, f := range files {
 		parts[i] = fmt.Sprintf("Contents of %s:\n\n%s", f.Path, strings.TrimSpace(f.Text))

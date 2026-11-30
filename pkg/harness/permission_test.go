@@ -31,6 +31,9 @@ func callEcho(t *testing.T, c agent.Config, opts ...harness.Option) ai.Message {
 	}}
 	all := with(base(p), harness.Toolset(harness.Tools(echo)))
 	c.Spec = "fake/one"
+	if c.Dir == "" {
+		c.Dir = t.TempDir()
+	}
 	a, err := harness.New(with(all, opts...)...).New(context.Background(), c)
 	require.NoError(t, err)
 	run(t, a, "go")
@@ -118,11 +121,11 @@ func TestTheModeOfASubagent(t *testing.T) {
 			}}
 			h := harness.New(with(base(p),
 				agentTool,
-				harness.Defs(def.Set{Agents: []def.Agent{sub}}),
 				harness.Toolset(harness.Tools(echo)),
 			)...)
 			c := config(t)
 			c.Store = session.NewMemoryStore()
+			c.Defs = def.Set{Agents: []def.Agent{sub}}
 			c.Mode = permission.Bypass
 
 			a := start(t, h, c)
@@ -329,6 +332,9 @@ func askAgent(t *testing.T, input string, tools []tool.Tool, c agent.Config) *ag
 		reply("done"),
 	}}
 	c.Spec = "fake/one"
+	if c.Dir == "" {
+		c.Dir = t.TempDir()
+	}
 	h := harness.New(with(base(p), harness.Toolset(harness.Tools(tools...)))...)
 	a, err := h.New(context.Background(), c)
 	require.NoError(t, err)
@@ -442,11 +448,12 @@ func TestAQuestionOfASubagentReachesTheApproverOfTheParent(t *testing.T) {
 	h := harness.New(with(
 		base(p),
 		harness.Toolset(harness.Tools(harness.AgentTool(), harness.AskTool())),
-		harness.Defs(def.Set{Agents: []def.Agent{reviewer}}),
 	)...)
 	var asked []agent.ApprovalRequest
 	a, err := h.New(context.Background(), agent.Config{
 		Spec:    "fake/one",
+		Dir:     t.TempDir(),
+		Defs:    def.Set{Agents: []def.Agent{reviewer}},
 		Mode:    permission.Bypass,
 		Approve: answerAlfama(t, &asked),
 	})

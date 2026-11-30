@@ -25,16 +25,18 @@ flowchart LR
 
 ## Design
 
-- Each driver calls `Agent` at each start of an agent, and the host never loads the definitions. An edit of an agent file then reaches the next start of a running session. The cost: a typo in an agent name or a skill name fails the first run, and not `Create`.
+- The harness calls `Agent` at each start of an agent, and a CLI driver calls it at each start of its CLI, as a CLI reads its own files when it starts. The host never loads the definitions, so an edit of an agent file reaches the next start. The cost: a typo in an agent name or a skill name fails a run, and not `Create`.
 - A field that the config sets wins, and the file fills each empty field. The config of a session is the choice of a person, and the file is a default.
 - The permission mode is the stricter of the mode of the config and the mode of the file. A file then cannot give more access than a person gave. An empty mode counts as `default`.
+- A mode that gopi does not know, such as `plan`, keeps the mode of the config. An agent file of Claude Code then runs, and the mode stays as strict as the config.
 - An entry of `disallowedTools` with no content removes the tool. An entry with content is a Deny rule. The rule is the same for a main agent and a subagent, so one file has one meaning on each path.
 - The harness checks a Deny rule with content in its permission policy. A CLI takes only a whole tool to remove, so a CLI driver checks a rule of the file in a `BeforeTool` hook and in the approve function. The host checks the rules of the session config.
-- Codex runs no hook, so on Codex a rule of the file blocks only a call that asks for approval. An agent with no approve function gets no check.
+- Codex runs no hook, and it asks the approve function only for a call that its approval policy does not trust. So on Codex, a rule with content blocks only a call that asks for approval. A call that the policy trusts, and each call of an agent with no approve function, gets no check.
 - The plan gives the prompt of the file, the skill rules, and the body of each preloaded skill as sections. Each driver sends them, so a preload works on Claude Code and Codex, and a CLI session gets the same skill rules as a harness session.
 - The skill rules go to the model only if the runtime has a skill tool, the config keeps it, and one skill is callable by the model. The prompt then never names a tool that the model does not have.
 - A subagent gets the model of its file only if the runtime can run it. Agent files from other tools name models such as `sonnet`, so such a file runs on the model of the parent.
-- An unknown mode, effort, or skill name in a file is an error for a main agent and a subagent, so a typo does not change the behavior with no message.
+- An unknown effort or skill name in a file is an error for a main agent and a subagent, so a typo does not change the behavior with no message.
+- A skill name that the config and the file both give preloads one time. The first name stays.
 - The driver does not take the model of the file for a main agent, because the model picks the driver before the start. `cmd/gopi` reads the model of the file to pick the model.
 
 ## Map

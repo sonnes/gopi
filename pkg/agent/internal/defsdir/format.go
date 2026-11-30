@@ -15,7 +15,6 @@ import (
 
 // The names of the files that [def.FS] reads.
 const (
-	skillFile = "SKILL.md"
 	agentExt  = ".md"
 	fence     = "---"
 	ownerExec = 0o100
@@ -40,7 +39,7 @@ func AddSkills(files map[string]File, dir string, skills []def.Skill) error {
 		if err != nil {
 			return fmt.Errorf("defsdir: the skill %s: %w", s.Name, err)
 		}
-		files[path.Join(folder, skillFile)] = File{Data: data}
+		files[path.Join(folder, def.SkillFile)] = File{Data: data}
 	}
 	return nil
 }
@@ -139,7 +138,7 @@ func addSupport(files map[string]File, folder string, support fs.FS) error {
 		if err != nil {
 			return err
 		}
-		if e.IsDir() || name == skillFile {
+		if e.IsDir() || name == def.SkillFile {
 			return nil
 		}
 		isLink := e.Type()&fs.ModeSymlink != 0

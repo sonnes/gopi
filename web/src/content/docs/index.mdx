@@ -14,7 +14,7 @@ Each package is a layer, and a layer calls only the layers under it. So a progra
   layers={[
     { name: "your application", job: "calls any layer" },
     { name: "pkg/host", job: "the sessions: status, confirmations, streams", hue: "harness" },
-    { name: "pkg/harness", job: "the coding agent: instruction files, skills, permissions", hue: "harness" },
+    { name: "pkg/harness", job: "the coding agent: agents files, skills, permissions", hue: "harness" },
     { name: "pkg/agent", job: "the loop: model calls, tools, hooks", hue: "agent" },
     { name: "pkg/session", job: "the history: entries, values, stores", hue: "durable" },
     { name: "pkg/tool", job: "the tools: typed input, deferral, middleware", hue: "wire" },
@@ -42,7 +42,7 @@ Use it for a product that runs many sessions, a page where a person approves too
 
 ## Harness
 
-`pkg/harness` assembles a coding agent from options. The options of a harness hold the parts that each session shares: the catalog, the instruction files, the skills, the subagents, the tools, and the Allow rules. The config of a session holds its own parts, such as the model, the MCP servers, and the permission mode.
+`pkg/harness` assembles a coding agent from options. The options of a harness hold the parts that each session shares: the catalog, the user folder, the tools, and the Allow rules. The config of a session holds its own parts, such as the model, the folder, the MCP servers, and the permission mode. The harness reads the agents files, the skills, and the subagents of the project of that folder.
 
 Use it for a coding agent, or for an agent that a team changes through files. Skip it when the code gives the tools and the prompt and reads no files, and use `agent.New`.
 

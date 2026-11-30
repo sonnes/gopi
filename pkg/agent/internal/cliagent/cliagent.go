@@ -33,12 +33,15 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/agent/internal/clihook"
+	"github.com/sonnes/gopi/pkg/agent/internal/defsdir"
 	"github.com/sonnes/gopi/pkg/agent/internal/sections"
 	"github.com/sonnes/gopi/pkg/ai"
+	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/session"
@@ -78,27 +81,112 @@ func Open(ctx context.Context, name string, c agent.Config) (*Core, error) {
 }
 
 // Resolve returns the plan of an agent of the CLI name with the config
-// c. See [resolve.Agent]. The CLI runs a subagent on a spec of the
-// account of c.Spec only, and it has a skill tool if the Tools of c
-// have [tool.Skill]. The config of the plan blocks each call that a
-// rule with content of the disallowedTools of the agent file matches,
-// as [WithDenyRules] says.
-func Resolve(ctx context.Context, name string, c agent.Config) (resolve.Plan, error) {
+// c. See [resolve.Agent]. The CLI has a skill tool if the Tools of c
+// have [tool.Skill]. A preloaded skill names its folder in the folder
+// of [defsdir.Write] with enc, so the model can open its support files.
+// The config of the plan blocks each call that a Deny rule with content
+// matches, as [withDenyRules] says.
+func Resolve(ctx context.Context, name string, c agent.Config, enc defsdir.Encoder) (resolve.Plan, error) {
 	rt := runtime{
-		spec:      c.Spec,
+		enc:       enc,
 		skillTool: slices.ContainsFunc(c.Tools, func(t tool.Tool) bool { return t.Info().Name == tool.Skill }),
 	}
 	plan, err := resolve.Agent(ctx, c, rt)
 	if err != nil {
 		return resolve.Plan{}, fmt.Errorf("%s: %w", name, err)
 	}
-	plan.Config = WithDenyRules(plan.Config, plan.Disallowed)
+	plan.Config = withDenyRules(plan.Config)
 	return plan, nil
 }
 
-// WithDenyRules returns c with a check of each rule of deny that has
-// content, such as "Bash(git push *)". A CLI takes only a whole tool to
-// remove, so the agent checks such a rule itself:
+// Configs gives the config of each start of a CLI. A CLI reads its
+// definitions when it starts, so the driver resolves the agent file
+// again at each start, with [Resolve]. An edit of a definition file then
+// reaches the next start of the CLI. C is the config of the driver,
+// which build makes from the plan.
+type Configs[C any] struct {
+	name  string
+	base  agent.Config
+	enc   defsdir.Encoder
+	build func(resolve.Plan) (C, error)
+
+	mu   sync.Mutex
+	last C
+	// loaded reports that [Configs.Load] resolved last, and no start
+	// used it yet.
+	loaded bool
+}
+
+// NewConfigs returns the configs of an agent of the CLI name with the
+// config c. It reads no file.
+func NewConfigs[C any](
+	name string,
+	c agent.Config,
+	enc defsdir.Encoder,
+	build func(resolve.Plan) (C, error),
+) *Configs[C] {
+	return &Configs[C]{
+		name:  name,
+		base:  c,
+		enc:   enc,
+		build: build,
+	}
+}
+
+// Base returns the config that the driver got, without the agent file.
+func (c *Configs[C]) Base() agent.Config { return c.base }
+
+// Load resolves the agent file with ctx, so a bad config fails before
+// the first start. The next start uses this config, and does not
+// resolve the file again.
+func (c *Configs[C]) Load(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cfg, err := c.resolve(ctx)
+	if err != nil {
+		return err
+	}
+	c.last = cfg
+	c.loaded = true
+	return nil
+}
+
+// Get returns the config of a run. If start is true, the run starts the
+// CLI, and Get resolves the agent file with ctx, unless [Configs.Load]
+// resolved it for this start. Otherwise Get returns the config of the
+// last start. A failed resolve keeps the config of the last start.
+func (c *Configs[C]) Get(ctx context.Context, start bool) (C, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !start {
+		return c.last, nil
+	}
+	if c.loaded {
+		c.loaded = false
+		return c.last, nil
+	}
+	cfg, err := c.resolve(ctx)
+	if err != nil {
+		var zero C
+		return zero, err
+	}
+	c.last = cfg
+	return cfg, nil
+}
+
+// resolve returns the config of a plan of the base config.
+func (c *Configs[C]) resolve(ctx context.Context) (C, error) {
+	plan, err := Resolve(ctx, c.name, c.base, c.enc)
+	if err != nil {
+		var zero C
+		return zero, err
+	}
+	return c.build(plan)
+}
+
+// withDenyRules returns c with a check of each rule of its Deny that
+// has content, such as "Bash(git push *)". A CLI takes only a whole
+// tool to remove, so the agent checks such a rule itself:
 //
 //   - A BeforeTool hook denies a call that a rule matches. Claude Code
 //     calls it for each tool call.
@@ -108,9 +196,11 @@ func Resolve(ctx context.Context, name string, c agent.Config) (resolve.Plan, er
 //     it changes the approval policy of Codex.
 //
 // The rules match as in [permission.Rules.Check], from the Dir of c.
-func WithDenyRules(c agent.Config, deny []string) agent.Config {
+// The caller of a driver can check the same rules, so a call can get
+// two checks. Both give the same answer.
+func withDenyRules(c agent.Config) agent.Config {
 	var content []string
-	for _, rule := range deny {
+	for _, rule := range c.Deny {
 		if _, rest := tool.SplitRule(rule); rest != "" {
 			content = append(content, rule)
 		}
@@ -151,13 +241,22 @@ func WithDenyRules(c agent.Config, deny []string) agent.Config {
 
 // runtime is the [resolve.Runtime] of a CLI.
 type runtime struct {
-	spec      string
+	enc       defsdir.Encoder
 	skillTool bool
 }
 
-func (r runtime) CanRun(model string) bool { return resolve.AccountModel(r.spec, model) != "" }
-
 func (r runtime) SkillTool() bool { return r.skillTool }
+
+// SkillFolder writes set with the encoder of the CLI, and returns the
+// folder of s in it. The driver writes the same set at each start of
+// the CLI, so the folder is the same.
+func (r runtime) SkillFolder(set def.Set, s def.Skill) (string, error) {
+	dir, err := defsdir.Write(set, r.enc)
+	if err != nil {
+		return "", err
+	}
+	return defsdir.SkillFolder(dir, r.enc, s.Name), nil
+}
 
 func newCore(name string, log *session.Log, store session.Storer) *Core {
 	return &Core{

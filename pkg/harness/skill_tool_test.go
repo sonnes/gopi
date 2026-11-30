@@ -2,8 +2,10 @@ package harness_test
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -12,6 +14,7 @@ import (
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/harness"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 )
 
 var review = def.Skill{
@@ -62,7 +65,44 @@ func TestSkillToolReturnsTheBody(t *testing.T) {
 	m := callSkill(t, `{"name":"review"}`)
 
 	assert.False(t, m.IsError)
-	assert.Equal(t, "Read the diff.", m.Text())
+	assert.Equal(t, resolve.SkillText(review, ""), m.Text())
+}
+
+func TestTheTextOfASkillOfAFolderNamesTheFolder(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ".claude/skills/lint/SKILL.md", skillFile("Lint.", "Run run.sh."))
+	writeFile(t, dir, ".claude/skills/lint/run.sh", "make lint\n")
+	p := &script{responses: []ai.Message{
+		callTool("c1", "skill", `{"name":"lint"}`),
+		reply("done"),
+	}}
+	a, err := harness.New(with(base(p), skillTool)...).New(context.Background(), inDir(t, dir))
+	require.NoError(t, err)
+	run(t, a, "go")
+
+	folder := filepath.Join(dir, ".claude", "skills", "lint")
+	assert.Contains(t, toolResult(t, a).Text(), "in the folder "+folder+":")
+}
+
+func TestTheTextOfASkillOfAnFSNamesNoFolder(t *testing.T) {
+	fsys := fstest.MapFS{
+		"skills/lint/SKILL.md": {Data: []byte(skillFile("Lint.", "Run run.sh."))},
+		"skills/lint/run.sh":   {Data: []byte("make lint\n")},
+	}
+	p := &script{responses: []ai.Message{
+		callTool("c1", "skill", `{"name":"lint"}`),
+		reply("done"),
+	}}
+	c := inDir(t, t.TempDir())
+	c.Defs = def.FS("embedded", fsys)
+	a, err := harness.New(with(base(p), skillTool)...).New(context.Background(), c)
+	require.NoError(t, err)
+	run(t, a, "go")
+
+	text := toolResult(t, a).Text()
+	assert.Contains(t, text, "relative to its folder:", "a skill of an FS has no folder on disk")
+	assert.NotContains(t, text, "in the folder")
+	assert.Contains(t, text, "- run.sh")
 }
 
 func TestSkillToolListsTheSupportFiles(t *testing.T) {
@@ -140,17 +180,17 @@ func TestASlashCallLoadsTheSkillBeforeTheText(t *testing.T) {
 		{
 			name:  "a skill",
 			input: "/review the diff",
-			want:  []string{"## Skill: review\n\nRead the diff.", "/review the diff"},
+			want:  []string{resolve.SkillText(review, ""), "/review the diff"},
 		},
 		{
-			name:  "the body of the skill tool",
+			name:  "the text of the skill tool",
 			input: "/deploy",
-			want:  []string{"## Skill: deploy\n\nRun scripts/run.sh.\n\nSupport files of this skill. To read one, call this tool with the file input:\n\n- scripts/run.sh", "/deploy"},
+			want:  []string{resolve.SkillText(deploy, ""), "/deploy"},
 		},
 		{
 			name:  "a skill that the model cannot call",
 			input: "/lw-tasks File a task for each decision",
-			want:  []string{"## Skill: lw-tasks\n\nFile one task.", "/lw-tasks File a task for each decision"},
+			want:  []string{resolve.SkillText(userOnly, ""), "/lw-tasks File a task for each decision"},
 		},
 		{
 			name:  "no skill",

@@ -79,7 +79,7 @@ func TestAgentsReadEveryFileInPathOrder(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"reviewer", "team", "deep", "deployer"}, agentNames(got))
-	assert.Equal(t, "agents/review.md", got[0].Path)
+	assert.Empty(t, got[0].Path)
 	assert.Equal(t, "Read the diff.", got[0].Prompt)
 }
 
@@ -123,7 +123,6 @@ Read the diff.
 		},
 		Prompt: "Read the diff.",
 		Scope:  "project",
-		Path:   "agents/a.md",
 		Extra: map[string]any{
 			"color":      "blue",
 			"background": true,
@@ -249,7 +248,7 @@ func TestAgentsOfOneNameKeepTheLaterFileInPathOrder(t *testing.T) {
 	set := setOf(t, fsys)
 
 	require.Equal(t, []string{"writer", "reviewer"}, agentNames(set.Agents))
-	assert.Equal(t, "agents/team/c.md", set.Agents[1].Path)
+	assert.Equal(t, "last", set.Agents[1].Prompt)
 }
 
 func TestAgentsThatFindNothingGiveNothing(t *testing.T) {
@@ -274,5 +273,5 @@ func TestAgentsFailOnAFileThatCannotBeRead(t *testing.T) {
 	}
 
 	_, err := agentsOf(context.Background(), fsys)
-	assert.Error(t, err)
+	assert.ErrorIs(t, err, fs.ErrPermission)
 }

@@ -20,12 +20,6 @@ import (
 	"github.com/sonnes/gopi/pkg/tool"
 )
 
-// childCall is the subagent of a child call of the harness.
-type childCall struct {
-	plan   resolve.Plan
-	parent agent.ParentRef
-}
-
 // idBytes is the count of random bytes in the ID of a child session.
 // The ID shows them as hex digits.
 const idBytes = 3
@@ -50,13 +44,31 @@ const agentToolDescription = "Give a task to a subagent. The subagent works in i
 // [oh-my-pi]: https://github.com/can1357/oh-my-pi
 // [Claude Code]: https://code.claude.com/docs/en/sub-agents
 type agentTool struct {
-	asm   *Assembly
 	names []string
+	// plan is the plan of the parent.
+	plan resolve.Plan
+	rt   resolve.SubagentRuntime
+	// sessionID is the ID of the session of the parent, or "" for an
+	// unsaved parent.
+	sessionID string
+	// store keeps the sessions of the parent and its children.
+	store session.Storer
+	start startFunc
 }
+
+// startFunc starts the subagent of plan over the session id, or over
+// an unsaved log if id is "".
+type startFunc func(ctx context.Context, plan resolve.Plan, id string) (*agent.Agent, error)
 
 // newAgentTool returns the agent tool for the subagents of asm.
 func newAgentTool(asm *Assembly) *agentTool {
-	t := &agentTool{asm: asm}
+	t := &agentTool{
+		plan:      asm.plan,
+		rt:        asm.rt,
+		sessionID: asm.sessionID,
+		store:     asm.h.store,
+		start:     asm.startSubagent,
+	}
 	for _, a := range asm.Agents {
 		t.names = append(t.names, a.Name)
 	}
@@ -113,7 +125,7 @@ func (t *agentTool) Run(ctx context.Context, call ai.ToolCall) (ai.ToolResult, e
 	if err := json.Unmarshal(call.Input, &in); err != nil {
 		return errorResult(fmt.Sprintf("invalid input: %s", err)), nil
 	}
-	sub, ok := t.asm.defs.Agent(in.Agent)
+	sub, ok := t.plan.Set.Agent(in.Agent)
 	if !ok {
 		text := fmt.Sprintf("no subagent is named %q. The subagents are: %s.", in.Agent, strings.Join(t.names, ", "))
 		return errorResult(text), nil
@@ -126,16 +138,12 @@ func (t *agentTool) Run(ctx context.Context, call ai.ToolCall) (ai.ToolResult, e
 	if err != nil {
 		return errorResult(err.Error()), nil
 	}
-	rt := planRuntime{
-		cat:       t.asm.h.cat,
-		skillTool: t.asm.hasTool(tool.Skill),
-	}
-	plan, err := resolve.Subagent(t.asm.plan, sub.Name, rt)
+	plan, err := resolve.Subagent(t.plan, sub.Name, t.rt)
 	if err != nil {
 		return errorResult(fmt.Sprintf("the subagent did not start: %s", err)), nil
 	}
 	spec := plan.Config.Spec
-	child, err := t.start(ctx, plan, id, call.ID)
+	child, err := t.startChild(ctx, plan, id, in.Resume == "", call.ID)
 	if err != nil {
 		return errorResult(fmt.Sprintf("the subagent did not start: %s", err)), nil
 	}
@@ -152,7 +160,7 @@ func (t *agentTool) Run(ctx context.Context, call ai.ToolCall) (ai.ToolResult, e
 // childID returns the ID of the child sessionID: resume, or a new ID. An
 // unsaved parent has unsaved children, so it returns "".
 func (t *agentTool) childID(ctx context.Context, sub def.Agent, resumeID string) (string, error) {
-	parentID := t.asm.sessionID
+	parentID := t.sessionID
 	if parentID == "" {
 		if resumeID != "" {
 			return "", errors.New("this agent keeps no session, so a subagent cannot resume")
@@ -163,7 +171,7 @@ func (t *agentTool) childID(ctx context.Context, sub def.Agent, resumeID string)
 		return newChildID(parentID, sub.Name)
 	}
 
-	snap, err := t.asm.h.store.Load(ctx, resumeID)
+	snap, err := t.store.Load(ctx, resumeID)
 	if err != nil {
 		return "", fmt.Errorf("no subagent has the agent_id %q", resumeID)
 	}
@@ -184,27 +192,31 @@ func newChildID(parentID, name string) (string, error) {
 	return agent.ChildID(parentID, name, hex.EncodeToString(b)), nil
 }
 
-// start returns the child agent of plan, over the session id, or over
-// an unsaved log if id is "".
-func (t *agentTool) start(ctx context.Context, plan resolve.Plan, id, callID string) (*agent.Agent, error) {
-	c := plan.Config
-	c.SessionID = id
-	call, err := t.asm.h.call(c)
+// startChild starts the child agent of plan over the session id. A new
+// child of a saved parent keeps its parent in the [agent.Parent]
+// value, with the ID of the agent call.
+func (t *agentTool) startChild(
+	ctx context.Context,
+	plan resolve.Plan,
+	id string,
+	isNew bool,
+	callID string,
+) (*agent.Agent, error) {
+	child, err := t.start(ctx, plan, id)
 	if err != nil {
 		return nil, err
 	}
-	call.system = ""
-	call.child = &childCall{
-		plan: plan,
-		parent: agent.ParentRef{
-			SessionID:  t.asm.sessionID,
-			ToolCallID: callID,
-		},
+	if id == "" || !isNew {
+		return child, nil
 	}
-	if id == "" {
-		return call.newAgent(ctx)
+	parent := agent.ParentRef{
+		SessionID:  t.sessionID,
+		ToolCallID: callID,
 	}
-	return call.start(ctx)
+	if err := agent.Parent.Set(ctx, child.Log().Writer(), parent); err != nil {
+		return nil, errors.Join(err, child.Close())
+	}
+	return child, nil
 }
 
 // run runs child with prompt, sends each event and the end of the

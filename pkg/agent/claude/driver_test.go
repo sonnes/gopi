@@ -100,6 +100,7 @@ Answer.
 	drivertest.UseTemp(t)
 	starts := claude.Replay(t, nil, "testdata/text.trace")
 	r, err := claude.Driver().Start(context.Background(), agent.Config{
+		Dir:       t.TempDir(),
 		SessionID: "s1",
 		Store:     session.NewMemoryStore(),
 		Spec:      "claude-code/claude-opus-5-5",
@@ -177,6 +178,7 @@ func TestDriverWritesNoEffortForOff(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(agents, "quiet.md"), []byte(text), 0o644))
 
 	r, err := claude.Driver().Start(context.Background(), agent.Config{
+		Dir:       t.TempDir(),
 		SessionID: "s1",
 		Store:     session.NewMemoryStore(),
 		Defs:      def.Dir("project", dir),
@@ -198,7 +200,6 @@ func TestDriverConformance(t *testing.T) {
 	drivertest.Run(t, drivertest.Suite{
 		Driver:          claude.Driver(),
 		NoCLI:           claude.Driver(claude.Binary(filepath.Join(t.TempDir(), "claude"))),
-		Config:          claude.ConfigOf,
 		UnsupportedHook: callHook{},
 		SkillFile: func(t *testing.T, r agent.Runner, name string) string {
 			starts := claude.Replay(t, nil, "testdata/text.trace")
@@ -208,7 +209,7 @@ func TestDriverConformance(t *testing.T) {
 			if folder == "" {
 				return ""
 			}
-			return filepath.Join(folder, ".claude", "skills", name, "SKILL.md")
+			return claude.SkillFile(folder, name)
 		},
 	})
 }
@@ -218,6 +219,7 @@ func TestDriverGivesTheDefsToTheCLI(t *testing.T) {
 	drivertest.UseTemp(t)
 
 	r, err := claude.Driver().Start(context.Background(), agent.Config{
+		Dir:       t.TempDir(),
 		SessionID: "s1",
 		Store:     session.NewMemoryStore(),
 		Defs:      def.Dir("project", defsDir(t)),
@@ -243,6 +245,7 @@ func TestDriverGivesEachAddDirToTheCLI(t *testing.T) {
 	starts := claude.Replay(t, nil, "testdata/text.trace")
 
 	r, err := claude.Driver().Start(context.Background(), agent.Config{
+		Dir:       t.TempDir(),
 		SessionID: "s1",
 		Store:     session.NewMemoryStore(),
 		AddDirs:   []string{"/lw/repos", "/lw/shared"},
@@ -286,6 +289,9 @@ func TestDriverGivesTheLimitsToTheCLI(t *testing.T) {
 			starts := claude.Replay(t, nil, "testdata/text.trace")
 			tt.config.SessionID = "s1"
 			tt.config.Store = session.NewMemoryStore()
+			if tt.config.Dir == "" {
+				tt.config.Dir = t.TempDir()
+			}
 
 			r, err := claude.Driver().Start(context.Background(), tt.config)
 			require.NoError(t, err)
@@ -308,6 +314,7 @@ func TestDriverToolNames(t *testing.T) {
 	d := claude.Driver()
 
 	r, err := d.Start(context.Background(), agent.Config{
+		Dir:       t.TempDir(),
 		SessionID: "s1",
 		Store:     session.NewMemoryStore(),
 		Tools:     []tool.Tool{tool.Named(tool.ReadFile), tool.Named(tool.Bash)},
@@ -367,6 +374,9 @@ func TestDriverTools(t *testing.T) {
 			config := tt.config
 			config.SessionID = "s1"
 			config.Store = session.NewMemoryStore()
+			if config.Dir == "" {
+				config.Dir = t.TempDir()
+			}
 
 			r, err := claude.Driver().Start(context.Background(), config)
 			require.NoError(t, err)
@@ -397,6 +407,7 @@ func TestDriverMovesTheTextOfASkillCallLast(t *testing.T) {
 			drivertest.UseTemp(t)
 
 			r, err := claude.Driver().Start(context.Background(), agent.Config{
+				Dir:       t.TempDir(),
 				SessionID: "s1",
 				Store:     session.NewMemoryStore(),
 				Defs:      def.Set{Skills: []def.Skill{{Name: "deploy", Description: "D.", Body: "Do it."}}},
@@ -417,4 +428,47 @@ func TestDriverMovesTheTextOfASkillCallLast(t *testing.T) {
 			require.NoError(t, err, "the trace matches the order of the blocks")
 		})
 	}
+}
+
+func TestAnEditOfTheAgentFileReachesTheNextStart(t *testing.T) {
+	ctx := context.Background()
+	starts := claude.Replay(t, nil, "testdata/text.trace", "testdata/resume.trace")
+	drivertest.UseTemp(t)
+	dir := t.TempDir()
+	writeMain := func(maxTurns string) {
+		path := filepath.Join(dir, ".claude", "agents", "main.md")
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		text := "---\nname: main\ndescription: D.\nmaxTurns: " + maxTurns + "\n---\nAnswer.\n"
+		require.NoError(t, os.WriteFile(path, []byte(text), 0o644))
+	}
+	writeMain("3")
+	a, err := claude.Durable(ctx, agent.Config{
+		SessionID: "s1",
+		Store:     session.NewMemoryStore(),
+		Dir:       dir,
+		Agent:     "main",
+	})
+	require.NoError(t, err)
+	defer closeAgent(t, a)
+
+	_, _, err = run(ctx, a, "Say hello")
+	require.NoError(t, err)
+	require.NoError(t, a.Close())
+	writeMain("5")
+	_, _, err = run(ctx, a, "Again")
+	require.NoError(t, err)
+
+	cmds := starts.Cmds()
+	require.Len(t, cmds, 2)
+	assert.Equal(t, "3", flagValue(cmds[0].Args, "--max-turns"))
+	assert.Equal(t, "5", flagValue(cmds[1].Args, "--max-turns"), "the second start reads the edit")
+}
+
+// flagValue returns the value after the flag name in args, or "".
+func flagValue(args []string, name string) string {
+	i := slices.Index(args, name)
+	if i < 0 || i+1 == len(args) {
+		return ""
+	}
+	return args[i+1]
 }

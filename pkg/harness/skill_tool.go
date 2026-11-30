@@ -11,24 +11,17 @@ import (
 
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/tool"
 )
-
-// skillFile is the file that defines a skill. The skill tool does not
-// list it as a support file, because its body is the result.
-const skillFile = "SKILL.md"
-
-// maxListedFiles caps the support files that the skill tool lists after
-// a body, so a skill with a large tree does not fill the context.
-const maxListedFiles = 50
 
 const skillToolDescription = "Load the instructions of a skill. " +
 	"Give file to read a support file of the skill, such as a script or an example."
 
 // skillTool is the tool that loads a skill. An assembly with skills
 // adds it after the tools of [Toolset]. The schema lists the skill
-// names, and the result is the body of the skill, then the paths of its
-// support files. With the file input, the result is one support file.
+// names, and the result is the text of [resolve.SkillText]: a heading,
+// the body of the skill, then the paths of its support files. With the file input, the result is one support file.
 //
 // The body arrives as a tool result, not in the system prompt. So the
 // prompt stays the same for the whole session, and a provider can cache
@@ -107,46 +100,9 @@ func (t *skillTool) Run(_ context.Context, call ai.ToolCall) (ai.ToolResult, err
 	}
 
 	if in.File == "" {
-		return textResult(skillBody(s)), nil
+		return textResult(resolve.SkillText(s, skillFolder(s))), nil
 	}
 	return readSkillFile(s, in.File), nil
-}
-
-// skillBody returns the body of s, then the paths of its support files.
-func skillBody(s def.Skill) string {
-	files := supportFiles(s.Files)
-	if len(files) == 0 {
-		return s.Body
-	}
-
-	var b strings.Builder
-	b.WriteString(s.Body)
-	b.WriteString("\n\nSupport files of this skill. To read one, call this tool with the file input:\n")
-	for _, f := range files {
-		b.WriteString("\n- ")
-		b.WriteString(f)
-	}
-	return b.String()
-}
-
-// supportFiles returns the paths of the files in fsys, other than
-// SKILL.md, up to maxListedFiles.
-func supportFiles(fsys fs.FS) []string {
-	if fsys == nil {
-		return nil
-	}
-	var out []string
-	_ = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || p == skillFile {
-			return nil
-		}
-		if len(out) == maxListedFiles {
-			return fs.SkipAll
-		}
-		out = append(out, p)
-		return nil
-	})
-	return out
 }
 
 // readSkillFile returns the support file name of s.

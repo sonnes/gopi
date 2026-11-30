@@ -74,22 +74,18 @@ The [site](https://sonnes.github.io/gopi/docs/) has a page for each layer. Sever
 
 A harness assembles a coding agent from options. Each part of the agent is one option of the harness or one field of the session config: change one and keep the rest. The harness assembles the agent again at each start, so an edit to a skill reaches the next agent.
 
-This harness reads the folders of Claude Code: `CLAUDE.md`, `skills/`, and `agents/`, in your home and in the repository. A later folder wins.
+This harness reads the folders of Claude Code: `CLAUDE.md`, `skills/`, and `agents/`. It reads the repository on its own, and the home folder from the config. The repository wins a name clash.
 
 ```go
 store, err := storefs.Sessions(filepath.Join(home, ".gopi"))
 if err != nil {
 	log.Fatal(err)
 }
-md := def.InstructionFiles("CLAUDE.md", "AGENTS.md")
 
+user := filepath.Join(home, ".claude")
 h := harness.New(
 	harness.Catalog(cat),
-	harness.Defs(def.Layers(
-		def.Dir("user", filepath.Join(home, ".claude"), md),
-		def.Dir("project", filepath.Join(repo, ".claude"), md),
-		def.Dir("project", repo, md),
-	)),
+	harness.AgentsFiles(filepath.Join(user, "CLAUDE.md")),
 	harness.Toolset(harness.Tools(deploy)),
 	harness.Allow("bash(go test *)"),
 )
@@ -99,6 +95,7 @@ a, err := h.Start(ctx, agent.Config{
 	Store:     store,
 	Spec:      "anthropic/claude-opus-5-5",
 	Dir:       repo,
+	Defs:      def.Dir("user", user),
 	Effort:    ai.ThinkingHigh,
 	Mode:      permission.AcceptEdits,
 	Deny:      []string{"bash(git push *)"},

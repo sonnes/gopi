@@ -15,8 +15,10 @@ import (
 
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/agent/claude"
+	"github.com/sonnes/gopi/pkg/agent/internal/drivertest"
 	"github.com/sonnes/gopi/pkg/agent/internal/emittest"
 	"github.com/sonnes/gopi/pkg/ai"
+	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
@@ -75,7 +77,7 @@ func closeAgent(t *testing.T, a *claude.Agent) {
 
 func TestRunText(t *testing.T) {
 	claude.Replay(t, nil, "testdata/text.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 
 	events, msgs, err := run(context.Background(), a, "Say hello")
@@ -118,7 +120,7 @@ func TestRunText(t *testing.T) {
 
 func TestRunDropsOtherUserText(t *testing.T) {
 	claude.Replay(t, nil, "testdata/user_text.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 
 	events, _, err := run(context.Background(), a, "Say hello")
@@ -142,7 +144,7 @@ func TestRunDropsOtherUserText(t *testing.T) {
 
 func TestRunThinking(t *testing.T) {
 	claude.Replay(t, nil, "testdata/thinking.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 
 	events, msgs, err := run(context.Background(), a, "Think, then say hi")
@@ -191,7 +193,7 @@ func TestRunToolCall(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			claude.Replay(t, nil, tt.file)
-			a := claude.New(agent.Config{})
+			a := claude.New(agent.Config{Dir: t.TempDir()})
 			defer closeAgent(t, a)
 
 			events, msgs, err := run(context.Background(), a, "Run echo hi")
@@ -240,7 +242,7 @@ func TestRunToolCall(t *testing.T) {
 
 func TestRunTwiceOnOneProcess(t *testing.T) {
 	starts := claude.Replay(t, nil, "testdata/two_runs.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 
 	for _, in := range []string{"Say hello", "Again"} {
@@ -261,14 +263,14 @@ func TestDurableResumes(t *testing.T) {
 	store := session.NewMemoryStore()
 	starts := claude.Replay(t, nil, "testdata/text.trace", "testdata/resume.trace")
 
-	first, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Store: store})
+	first, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Dir: t.TempDir(), Store: store})
 	require.NoError(t, err)
 	events, _, err := run(ctx, first, "Say hello")
 	require.NoError(t, err)
 	emittest.CheckEvents(t, events)
 	require.NoError(t, first.Close())
 
-	second, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Store: store})
+	second, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Dir: t.TempDir(), Store: store})
 	require.NoError(t, err)
 	defer closeAgent(t, second)
 	assert.Len(t, second.State().Messages(), 2, "the state starts with the stored messages")
@@ -298,7 +300,7 @@ const cliSessionS1 = "b169ccbc-740a-5437-ae7b-ac2973e42de2"
 
 func TestNewGivesNoSessionID(t *testing.T) {
 	starts := claude.Replay(t, nil, "testdata/text.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 	_, _, err := run(context.Background(), a, "Say hello")
 	require.NoError(t, err)
@@ -318,7 +320,7 @@ func TestRunTakenSession(t *testing.T) {
 		"testdata/taken_session.trace",
 		"testdata/text.trace",
 	)
-	a, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Store: store})
+	a, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Dir: t.TempDir(), Store: store})
 	require.NoError(t, err)
 	defer closeAgent(t, a)
 	events, _, err := run(ctx, a, "Say hello")
@@ -353,7 +355,7 @@ func TestRunOtherInUseErrorFailsTheStart(t *testing.T) {
 				[]string{tt.stderr},
 				"testdata/taken_session.trace",
 			)
-			a, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Store: session.NewMemoryStore()})
+			a, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Dir: t.TempDir(), Store: session.NewMemoryStore()})
 			require.NoError(t, err)
 			defer closeAgent(t, a)
 
@@ -367,7 +369,7 @@ func TestRunOtherInUseErrorFailsTheStart(t *testing.T) {
 
 func TestRunCancel(t *testing.T) {
 	claude.Replay(t, nil, "testdata/cancel.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -401,7 +403,7 @@ func TestRunCancel(t *testing.T) {
 
 func TestRunCancelWhileToolRuns(t *testing.T) {
 	claude.Replay(t, nil, "testdata/cancel_tool.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -431,7 +433,7 @@ func TestRunCancelWhileToolRuns(t *testing.T) {
 
 func TestRunErrorResult(t *testing.T) {
 	claude.Replay(t, nil, "testdata/error.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 
 	events, _, err := run(context.Background(), a, "Say hello")
@@ -462,7 +464,7 @@ func TestRunFailureKeepsProduced(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			claude.Replay(t, nil, tt.file)
-			a := claude.New(agent.Config{})
+			a := claude.New(agent.Config{Dir: t.TempDir()})
 			defer closeAgent(t, a)
 
 			events, msgs, err := run(context.Background(), a, "Run echo hi")
@@ -494,7 +496,7 @@ func updates(events []agent.Event) []ai.Message {
 
 func TestRunSkippedBlock(t *testing.T) {
 	claude.Replay(t, nil, "testdata/skipped_block.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 
 	events, msgs, err := run(context.Background(), a, "Say hi")
@@ -515,7 +517,7 @@ func TestRunSkippedBlock(t *testing.T) {
 
 func TestRunEmptyMessage(t *testing.T) {
 	claude.Replay(t, nil, "testdata/empty_message.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 
 	events, msgs, err := run(context.Background(), a, "Say hi")
@@ -567,7 +569,7 @@ func TestControlRequests(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			claude.Replay(t, nil, tt.file)
-			a := claude.New(agent.Config{})
+			a := claude.New(agent.Config{Dir: t.TempDir()})
 			defer closeAgent(t, a)
 
 			events, msgs, err := run(context.Background(), a, tt.input)
@@ -597,7 +599,7 @@ func TestRunWithoutText(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			starts := claude.Replay(t, nil)
-			a := claude.New(agent.Config{})
+			a := claude.New(agent.Config{Dir: t.TempDir()})
 			defer closeAgent(t, a)
 
 			_, err := a.Run(context.Background(), tt.entries...).Wait()
@@ -616,13 +618,13 @@ func TestRunLostSession(t *testing.T) {
 		"testdata/lost_session.trace",
 		"testdata/text.trace",
 	)
-	first, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Store: store})
+	first, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Dir: t.TempDir(), Store: store})
 	require.NoError(t, err)
 	_, _, err = run(ctx, first, "Say hello")
 	require.NoError(t, err)
 	require.NoError(t, first.Close())
 
-	second, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Store: store})
+	second, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Dir: t.TempDir(), Store: store})
 	require.NoError(t, err)
 	defer closeAgent(t, second)
 	events, _, err := run(ctx, second, "Say hello")
@@ -645,7 +647,7 @@ func TestRunLostSession(t *testing.T) {
 
 func TestRunWhileRunning(t *testing.T) {
 	claude.Replay(t, nil, "testdata/cancel.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -671,7 +673,7 @@ func TestConfig(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("NODE_OPTIONS", "--inspect")
 	t.Setenv("DEBUG", "1")
-	starts := claude.Replay(t, nil, "testdata/text.trace")
+	starts := claude.Replay(t, nil, "testdata/config.trace")
 	a := claude.New(
 		agent.Config{
 			Dir:      "/work",
@@ -730,7 +732,7 @@ func TestConfig(t *testing.T) {
 
 func TestThinkingOffDisablesThinking(t *testing.T) {
 	starts := claude.Replay(t, nil, "testdata/text.trace")
-	a := claude.New(agent.Config{Effort: ai.ThinkingOff})
+	a := claude.New(agent.Config{Dir: t.TempDir(), Effort: ai.ThinkingOff})
 	defer closeAgent(t, a)
 
 	_, _, err := run(context.Background(), a, "Say hello")
@@ -741,6 +743,28 @@ func TestThinkingOffDisablesThinking(t *testing.T) {
 	args := strings.Join(cmds[0].Args, " ")
 	assert.Contains(t, args, "--thinking disabled")
 	assert.NotContains(t, args, "--effort")
+}
+
+func TestTheMaxTurnsOfTheAgentFileGoToTheCLI(t *testing.T) {
+	starts := claude.Replay(t, nil, "testdata/text.trace")
+	drivertest.UseTemp(t)
+	a := claude.New(agent.Config{
+		Dir:   t.TempDir(),
+		Agent: "reviewer",
+		Defs: def.Set{Agents: []def.Agent{{
+			Name:        "reviewer",
+			Description: "Review a diff.",
+			MaxTurns:    3,
+		}}},
+	})
+	defer closeAgent(t, a)
+
+	_, _, err := run(context.Background(), a, "Say hello")
+	require.NoError(t, err)
+
+	cmds := starts.Cmds()
+	require.Len(t, cmds, 1)
+	assert.Contains(t, strings.Join(cmds[0].Args, " "), "--max-turns 3")
 }
 
 func TestApprove(t *testing.T) {
@@ -784,7 +808,7 @@ func TestApprove(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			claude.Replay(t, nil, tt.file)
 			var got []ai.ToolCall
-			a := claude.New(agent.Config{Approve: func(ctx context.Context, req agent.ApprovalRequest) (agent.Decision, error) {
+			a := claude.New(agent.Config{Dir: t.TempDir(), Approve: func(ctx context.Context, req agent.ApprovalRequest) (agent.Decision, error) {
 				got = append(got, req.Call)
 				return tt.decision, tt.err
 			}})
@@ -809,7 +833,7 @@ func TestApprove(t *testing.T) {
 
 func TestRunEphemeralInput(t *testing.T) {
 	claude.Replay(t, nil, "testdata/ephemeral.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 
 	s := a.Run(context.Background(),
@@ -841,7 +865,7 @@ func TestCloseSendsSIGTERM(t *testing.T) {
 read line
 echo '{"type":"control_response","response":{"subtype":"success","request_id":"req_1","response":{}}}'
 while :; do sleep 0.1; done`
-	a := claude.New(agent.Config{}, claude.Binary(fakeCLI(t, body)))
+	a := claude.New(agent.Config{Dir: t.TempDir()}, claude.Binary(fakeCLI(t, body)))
 	require.NoError(t, claude.Start(context.Background(), a))
 
 	require.NoError(t, a.Close(), "the CLI exits on SIGTERM before the kill")
@@ -875,7 +899,7 @@ func TestRunStderrOnExit(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			a := claude.New(agent.Config{}, claude.Binary(fakeCLI(t, tt.body)))
+			a := claude.New(agent.Config{Dir: t.TempDir()}, claude.Binary(fakeCLI(t, tt.body)))
 			defer a.Close()
 
 			_, _, err := run(context.Background(), a, "Hi")
@@ -888,7 +912,7 @@ func TestRunStderrOnExit(t *testing.T) {
 
 func TestRunSendsFiles(t *testing.T) {
 	claude.Replay(t, nil, "testdata/files.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 
 	input := session.NewEntry(ai.Message{
@@ -909,7 +933,7 @@ func TestRunSendsFiles(t *testing.T) {
 
 func TestRunFileOnly(t *testing.T) {
 	claude.Replay(t, nil, "testdata/file_only.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 
 	input := session.NewEntry(ai.Message{
@@ -923,7 +947,7 @@ func TestRunFileOnly(t *testing.T) {
 func TestApproveRequest(t *testing.T) {
 	claude.Replay(t, nil, "testdata/can_use_tool_reason.trace")
 	var got agent.ApprovalRequest
-	a := claude.New(agent.Config{Approve: func(_ context.Context, req agent.ApprovalRequest) (agent.Decision, error) {
+	a := claude.New(agent.Config{Dir: t.TempDir(), Approve: func(_ context.Context, req agent.ApprovalRequest) (agent.Decision, error) {
 		got = req
 		return agent.Decision{
 			Allow:  true,
@@ -941,7 +965,7 @@ func TestApproveRequest(t *testing.T) {
 func TestApproveSafetyCheck(t *testing.T) {
 	claude.Replay(t, nil, "testdata/can_use_tool_safety.trace")
 	var got agent.ApprovalRequest
-	a := claude.New(agent.Config{Approve: func(_ context.Context, req agent.ApprovalRequest) (agent.Decision, error) {
+	a := claude.New(agent.Config{Dir: t.TempDir(), Approve: func(_ context.Context, req agent.ApprovalRequest) (agent.Decision, error) {
 		got = req
 		return agent.Decision{Allow: true}, nil
 	}})
@@ -955,7 +979,7 @@ func TestApproveSafetyCheck(t *testing.T) {
 
 func TestRunNotLoggedIn(t *testing.T) {
 	claude.Replay(t, nil, "testdata/auth.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 
 	events, _, err := run(context.Background(), a, "Hi")
@@ -981,7 +1005,7 @@ func TestSubagentOpenAtTheResultEndsInterrupted(t *testing.T) {
 	ctx := context.Background()
 	claude.Replay(t, nil, "testdata/subagent_open_at_result.trace")
 	store := session.NewMemoryStore()
-	a, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Store: store})
+	a, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Dir: t.TempDir(), Store: store})
 	require.NoError(t, err)
 	defer closeAgent(t, a)
 
@@ -1009,7 +1033,7 @@ func TestSubagentOpenAtTheResultEndsInterrupted(t *testing.T) {
 func TestSubagentWhoseResultComesFirstEndsWithItsText(t *testing.T) {
 	ctx := context.Background()
 	claude.Replay(t, nil, "testdata/subagent_result_first.trace")
-	a, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Store: session.NewMemoryStore()})
+	a, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Dir: t.TempDir(), Store: session.NewMemoryStore()})
 	require.NoError(t, err)
 	defer closeAgent(t, a)
 
@@ -1043,7 +1067,7 @@ func (s childFailStore) Append(ctx context.Context, id string, entries ...sessio
 func TestSubagentWithAFailedLogStillEnds(t *testing.T) {
 	ctx := context.Background()
 	claude.Replay(t, nil, "testdata/subagent_open_at_result.trace")
-	a, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Store: childFailStore{session.NewMemoryStore()}})
+	a, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Dir: t.TempDir(), Store: childFailStore{session.NewMemoryStore()}})
 	require.NoError(t, err)
 	defer closeAgent(t, a)
 
@@ -1078,7 +1102,7 @@ func (s interruptFailStore) Append(ctx context.Context, id string, entries ...se
 func TestAnInterruptedSubagentReportsAFailedWriteOfItsEnd(t *testing.T) {
 	ctx := context.Background()
 	claude.Replay(t, nil, "testdata/subagent_open_tool_at_result.trace")
-	a, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Store: interruptFailStore{session.NewMemoryStore()}})
+	a, err := claude.Durable(ctx, agent.Config{SessionID: "s1", Dir: t.TempDir(), Store: interruptFailStore{session.NewMemoryStore()}})
 	require.NoError(t, err)
 	defer closeAgent(t, a)
 
@@ -1094,6 +1118,7 @@ func TestInputWaitsForTheTurnThatTheCLIStarted(t *testing.T) {
 	}
 	woke := newWakeSink()
 	a := claude.New(agent.Config{
+		Dir:     t.TempDir(),
 		Approve: allow,
 		Wake:    woke.signal,
 	})
@@ -1121,7 +1146,7 @@ func TestInputWaitsForTheTurnThatTheCLIStarted(t *testing.T) {
 
 func TestContinueWithNoTurnEndsAtOnce(t *testing.T) {
 	claude.Replay(t, nil, "testdata/text.trace")
-	a := claude.New(agent.Config{})
+	a := claude.New(agent.Config{Dir: t.TempDir()})
 	defer closeAgent(t, a)
 	_, _, err := run(context.Background(), a, "Say hello")
 	require.NoError(t, err)

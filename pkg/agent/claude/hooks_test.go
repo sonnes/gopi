@@ -126,7 +126,7 @@ func TestHookBeforeTool(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			claude.Replay(t, nil, tt.file)
 			var seen []ai.ToolCall
-			a := claude.New(agent.Config{Hooks: []agent.Hook{toolGuard{seen: &seen, fn: tt.fn}}})
+			a := claude.New(agent.Config{Dir: t.TempDir(), Hooks: []agent.Hook{toolGuard{seen: &seen, fn: tt.fn}}})
 			defer closeAgent(t, a)
 
 			_, msgs, err := run(context.Background(), a, "Delete a.txt")
@@ -172,6 +172,7 @@ func TestHookBeforeToolAsks(t *testing.T) {
 				return c, agent.Ask("the rule asks")
 			})
 			a := claude.New(agent.Config{
+				Dir:   t.TempDir(),
 				Hooks: []agent.Hook{guard},
 				Approve: func(_ context.Context, req agent.ApprovalRequest) (agent.Decision, error) {
 					asks = append(asks, req)
@@ -220,7 +221,7 @@ func TestHookAfterToolAndAfterTurn(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			claude.Replay(t, nil, tt.file)
 			var results []string
-			a := claude.New(agent.Config{Hooks: []agent.Hook{resultEditor{
+			a := claude.New(agent.Config{Dir: t.TempDir(), Hooks: []agent.Hook{resultEditor{
 				results: &results,
 				edit:    tt.edit,
 			}}})
@@ -258,7 +259,7 @@ func (h failureNote) AfterTool(
 func TestHookAfterToolOnAFailedCall(t *testing.T) {
 	claude.Replay(t, nil, "testdata/hook_post_tool_failure.trace")
 	var results []ai.ToolResult
-	a := claude.New(agent.Config{Hooks: []agent.Hook{failureNote{results: &results}}})
+	a := claude.New(agent.Config{Dir: t.TempDir(), Hooks: []agent.Hook{failureNote{results: &results}}})
 	defer closeAgent(t, a)
 
 	_, msgs, err := run(context.Background(), a, "List the files")
@@ -278,7 +279,7 @@ func TestHookBeforeStop(t *testing.T) {
 	claude.Replay(t, nil, "testdata/hook_stop.trace")
 	calls := 0
 	var states []agent.State
-	a := claude.New(agent.Config{Hooks: []agent.Hook{goodbye{
+	a := claude.New(agent.Config{Dir: t.TempDir(), Hooks: []agent.Hook{goodbye{
 		calls:  &calls,
 		states: &states,
 	}}})
@@ -315,7 +316,7 @@ func TestHookBeforeStop(t *testing.T) {
 
 func TestHookErrorFailsTheRun(t *testing.T) {
 	claude.Replay(t, nil, "testdata/hook_error.trace")
-	a := claude.New(agent.Config{Hooks: []agent.Hook{failingStop{}}})
+	a := claude.New(agent.Config{Dir: t.TempDir(), Hooks: []agent.Hook{failingStop{}}})
 	defer closeAgent(t, a)
 
 	_, _, err := run(context.Background(), a, "Say hello")
@@ -324,7 +325,7 @@ func TestHookErrorFailsTheRun(t *testing.T) {
 
 func TestHookAtAModelCallFails(t *testing.T) {
 	claude.Replay(t, nil)
-	a := claude.New(agent.Config{Hooks: []agent.Hook{callHook{}}})
+	a := claude.New(agent.Config{Dir: t.TempDir(), Hooks: []agent.Hook{callHook{}}})
 	defer closeAgent(t, a)
 
 	_, _, err := run(context.Background(), a, "Say hello")

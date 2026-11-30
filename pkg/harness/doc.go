@@ -1,15 +1,19 @@
 // Package harness assembles a coding agent, an [agent.Agent], from
 // options and an [agent.Config]. A [Harness] holds the builders: the
-// catalog, the source of [Defs], the readers of [Toolset], the [Allow]
-// rules, a [PromptBuilder], and the seeders. The config holds the
+// catalog, the [AgentsFiles], the readers of [Toolset], the [Allow] rules, a
+// [PromptBuilder], and the seeders. The config holds the
 // settings of one session, such as its model spec, its folder, and its
 // mode. [Harness.New] and [Harness.Start] assemble
 // an agent from both on each call. A harness is an [agent.Driver].
 //
-// The harness reads no file on its own, and adds no tool on its own.
-// The caller gives the definitions as a [def.Source], such as a folder
-// of package github.com/sonnes/gopi/pkg/store/fs, and each tool with
-// [Toolset]. A [Binder] binds to each assembly: [SkillTool] loads a
+// The harness reads the files of its project, as a CLI does. For each
+// folder from the root of the git repository down to the Dir of the
+// config, it reads the agents and the skills of .claude, then CLAUDE.md
+// and AGENTS.md. The caller gives more definitions in the Defs of the
+// config, such as the folder ~/.claude, and its CLAUDE.md with
+// [AgentsFiles]. The files of AgentsFiles go before the files of the
+// project. The caller gives each tool with [Toolset]. The harness adds
+// no tool on its own. A [Binder] binds to each assembly: [SkillTool] loads a
 // skill for the model, [AgentTool] runs a subagent in a child session,
 // and a tool of [Sandboxed] runs in the sandbox of the assembly. The
 // permission mode and the rules of package permission decide which tool
@@ -22,9 +26,10 @@
 //   - Give the options that all sessions share to [New], and the
 //     settings of one session, such as its Dir, in the config of the
 //     call.
-//   - Merge the sources of definitions with [def.Layers], lowest first.
-//     A later skill or subagent with the same name replaces an earlier
-//     one. A [def.Set] holds definitions in code.
+//   - Merge the sources of the Defs of the config with [def.Layers],
+//     lowest first. A later skill or subagent with the same name
+//     replaces an earlier one, and a definition of the project replaces
+//     both. A [def.Set] holds definitions in code.
 //   - Give every seeder with [Seed]. The seeders run in order, once, in
 //     a session with no entries. With no seeder, the harness uses
 //     [DefaultSeed].

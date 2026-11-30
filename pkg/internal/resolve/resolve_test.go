@@ -3,8 +3,11 @@ package resolve_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,15 +19,24 @@ import (
 	"github.com/sonnes/gopi/pkg/permission"
 )
 
-// runtime is a [resolve.Runtime] that runs the models of models.
+// runtime is a [resolve.SubagentRuntime] that runs the models of
+// models. It gives each skill the folder of folder and the skill name.
 type runtime struct {
 	models    []string
 	skillTool bool
+	folder    string
 }
 
 func (r runtime) CanRun(model string) bool { return slices.Contains(r.models, model) }
 
 func (r runtime) SkillTool() bool { return r.skillTool }
+
+func (r runtime) SkillFolder(_ def.Set, s def.Skill) (string, error) {
+	if r.folder == "" {
+		return "", nil
+	}
+	return r.folder + "/" + s.Name, nil
+}
 
 // withSkills is a runtime with a skill tool.
 var withSkills = runtime{skillTool: true}
@@ -44,6 +56,9 @@ func sectionsOf(t *testing.T, p resolve.Plan) []ai.Section {
 func planOf(t *testing.T, cfg agent.Config, set def.Set, rt resolve.Runtime) resolve.Plan {
 	t.Helper()
 	cfg.Defs = set
+	if cfg.Dir == "" {
+		cfg.Dir = t.TempDir()
+	}
 	p, err := resolve.Agent(context.Background(), cfg, rt)
 	require.NoError(t, err)
 	return p
@@ -98,6 +113,20 @@ func TestAConfigFieldWinsAndTheFileFillsAnEmptyField(t *testing.T) {
 	}
 }
 
+func TestThePlanKeepsTheSourceOfTheCaller(t *testing.T) {
+	src := def.Set{Skills: []def.Skill{{Name: "lint", Description: "Lint."}}}
+	cfg := agent.Config{
+		Defs: src,
+		Dir:  t.TempDir(),
+	}
+
+	p, err := resolve.Agent(t.Context(), cfg, runtime{})
+
+	require.NoError(t, err)
+	assert.Equal(t, src, p.Config.Defs, "the config keeps the source, so a driver can load it again")
+	assert.Equal(t, src.Skills, p.Set.Skills)
+}
+
 func TestAnEffortOffInAFileIsNoEffort(t *testing.T) {
 	set := def.Set{Agents: []def.Agent{
 		{Name: "main", Effort: "off"},
@@ -105,7 +134,7 @@ func TestAnEffortOffInAFileIsNoEffort(t *testing.T) {
 	}}
 	p := planOf(t, agent.Config{Agent: "main", Effort: ai.ThinkingLow}, set, runtime{})
 	assert.Equal(t, ai.ThinkingLow, p.Config.Effort)
-	sub, ok := p.Defs.Agent("sub")
+	sub, ok := p.Set.Agent("sub")
 	require.True(t, ok)
 	assert.Empty(t, sub.Effort, "a CLI writes no effort off")
 }
@@ -122,6 +151,7 @@ func TestTheModeIsTheStricterMode(t *testing.T) {
 		{name: "a stricter file wins", config: permission.Bypass, file: "acceptEdits", want: permission.AcceptEdits},
 		{name: "a looser file loses", config: permission.Default, file: "bypassPermissions", want: permission.Default},
 		{name: "an empty config is default", file: "bypassPermissions", want: permission.Default},
+		{name: "an unknown file mode keeps the config", config: permission.AcceptEdits, file: "plan", want: permission.AcceptEdits},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name+" for a main agent", func(t *testing.T) {
@@ -144,7 +174,6 @@ func TestAnUnknownValueInAFileIsAnError(t *testing.T) {
 		name string
 		file def.Agent
 	}{
-		{name: "mode", file: def.Agent{Name: "a", PermissionMode: "yolo"}},
 		{name: "effort", file: def.Agent{Name: "a", Effort: "huge"}},
 		{name: "skill", file: def.Agent{Name: "a", Skills: []string{"typo"}}},
 		{name: "disallowed rule", file: def.Agent{Name: "a", DisallowedTools: []string{"Bash(git push"}}},
@@ -152,7 +181,12 @@ func TestAnUnknownValueInAFileIsAnError(t *testing.T) {
 	for _, tt := range tests {
 		set := def.Set{Agents: []def.Agent{tt.file}}
 		t.Run(tt.name+" of a main agent", func(t *testing.T) {
-			_, err := resolve.Agent(context.Background(), agent.Config{Agent: "a", Defs: set}, runtime{})
+			cfg := agent.Config{
+				Agent: "a",
+				Defs:  set,
+				Dir:   t.TempDir(),
+			}
+			_, err := resolve.Agent(context.Background(), cfg, runtime{})
 			assert.Error(t, err)
 		})
 		t.Run(tt.name+" of a subagent", func(t *testing.T) {
@@ -163,7 +197,9 @@ func TestAnUnknownValueInAFileIsAnError(t *testing.T) {
 	}
 }
 
-func TestAnUnknownName(t *testing.T) {
+func TestAnUnknownNameHoldsTheErrorsOfTheSet(t *testing.T) {
+	bad := &def.FileError{Path: "agents/bad.md", Err: errors.New("no name")}
+	set := def.Set{Errors: []error{bad}}
 	tests := []struct {
 		name string
 		cfg  agent.Config
@@ -171,17 +207,62 @@ func TestAnUnknownName(t *testing.T) {
 		{name: "agent file", cfg: agent.Config{Agent: "typo"}},
 		{name: "preloaded skill", cfg: agent.Config{Skills: []string{"typo"}}},
 	}
+	check := func(t *testing.T, err error) {
+		t.Helper()
+		require.Error(t, err)
+		got, ok := errors.AsType[*def.FileError](err)
+		require.True(t, ok, "the error holds the errors of the set")
+		assert.Equal(t, bad.Path, got.Path)
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := resolve.Agent(context.Background(), tt.cfg, runtime{})
-			assert.Error(t, err)
+			cfg := tt.cfg
+			cfg.Defs = set
+			cfg.Dir = t.TempDir()
+			_, err := resolve.Agent(context.Background(), cfg, runtime{})
+			check(t, err)
 		})
 	}
 	t.Run("subagent", func(t *testing.T) {
-		p := planOf(t, agent.Config{}, def.Set{}, runtime{})
+		p := planOf(t, agent.Config{}, set, runtime{})
 		_, err := resolve.Subagent(p, "typo", runtime{})
-		assert.Error(t, err)
+		check(t, err)
 	})
+}
+
+func TestAgentReadsTheProjectOfDir(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".claude/agents/reviewer.md"), "---\nname: reviewer\ndescription: Review.\n---\nRead the diff.\n")
+	writeFile(t, filepath.Join(dir, ".claude/skills/lint/SKILL.md"), "---\ndescription: Lint.\n---\nRun the linter.\n")
+	defs := def.Set{Skills: []def.Skill{{Name: "deploy", Body: "Ship it."}}}
+
+	cfg := agent.Config{
+		Agent:  "reviewer",
+		Skills: []string{"deploy", "lint"},
+		Defs:   defs,
+		Dir:    dir,
+	}
+	p, err := resolve.Agent(context.Background(), cfg, runtime{})
+	require.NoError(t, err)
+
+	want := []ai.Section{
+		{Name: resolve.AgentSection, Text: "Read the diff."},
+		{Name: "skill:deploy", Text: resolve.SkillText(defs.Skills[0], "")},
+		{Name: "skill:lint", Text: "## Skill: lint\n\nRun the linter."},
+	}
+	assert.Equal(t, want, sectionsOf(t, p))
+	var skills []string
+	for _, s := range p.Set.Skills {
+		skills = append(skills, s.Name)
+	}
+	assert.Equal(t, []string{"deploy", "lint"}, skills, "the plan holds the whole set")
+}
+
+// writeFile writes text to path, with its folders.
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte(text), 0o644))
 }
 
 func TestTheSkillsOfTheFileGoAfterTheSkillsOfTheConfig(t *testing.T) {
@@ -262,13 +343,12 @@ func TestDisallowedToolsHaveOneMeaning(t *testing.T) {
 	check := func(t *testing.T, cfg agent.Config) {
 		t.Helper()
 		assert.Equal(t, []string{"read_file", "WebFetch", "Bash(git push *)"}, cfg.Deny)
-		assert.False(t, resolve.Keeps(cfg, "web_fetch"), "an entry with no content removes the tool")
-		assert.True(t, resolve.Keeps(cfg, "bash"), "an entry with content is a Deny rule")
+		assert.True(t, resolve.Removed(cfg.Deny, "web_fetch"), "an entry with no content removes the tool")
+		assert.False(t, resolve.Removed(cfg.Deny, "bash"), "an entry with content is a Deny rule")
 	}
 	t.Run("main agent", func(t *testing.T) {
 		p := planOf(t, agent.Config{Agent: "a", Deny: []string{"read_file"}}, set, runtime{})
 		check(t, p.Config)
-		assert.Equal(t, file.DisallowedTools, p.Disallowed, "a driver checks the rules of the file")
 	})
 	t.Run("subagent", func(t *testing.T) {
 		p := planOf(t, agent.Config{Deny: []string{"read_file"}}, set, runtime{})
@@ -377,9 +457,12 @@ func TestAgentLoadsTheDefinitionsOnce(t *testing.T) {
 		Agents: []def.Agent{{Name: "a", Prompt: "Hi.", Skills: []string{"deploy"}}},
 		Skills: []def.Skill{{Name: "deploy", Body: "Ship it."}},
 	}}
-	p, err := resolve.Agent(context.Background(), agent.Config{Agent: "a", Defs: src}, withSkills)
-	require.NoError(t, err)
-	_, err = p.Config.Defs.Load(context.Background())
+	cfg := agent.Config{
+		Agent: "a",
+		Defs:  src,
+		Dir:   t.TempDir(),
+	}
+	p, err := resolve.Agent(context.Background(), cfg, withSkills)
 	require.NoError(t, err)
 	sectionsOf(t, p)
 	assert.Equal(t, 1, src.loads)
@@ -387,10 +470,101 @@ func TestAgentLoadsTheDefinitionsOnce(t *testing.T) {
 
 func TestTheErrorOfTheDefinitions(t *testing.T) {
 	boom := errors.New("boom")
-	_, err := resolve.Agent(context.Background(), agent.Config{Defs: failing{boom}}, runtime{})
+	cfg := agent.Config{
+		Defs: failing{boom},
+		Dir:  t.TempDir(),
+	}
+	_, err := resolve.Agent(context.Background(), cfg, runtime{})
 	assert.ErrorIs(t, err, boom)
 }
 
 type failing struct{ err error }
 
 func (f failing) Load(context.Context) (def.Set, error) { return def.Set{}, f.err }
+
+func TestSkillTextListsTheSupportFiles(t *testing.T) {
+	files := fstest.MapFS{
+		"SKILL.md":       {Data: []byte("---\n---\n")},
+		"scripts/run.sh": {Data: []byte("echo\n")},
+		"notes.md":       {Data: []byte("notes\n")},
+	}
+	tests := []struct {
+		name   string
+		files  fstest.MapFS
+		folder string
+		want   string
+	}{
+		{
+			name: "no files",
+			want: "## Skill: deploy\n\nShip it.",
+		},
+		{
+			name: "only SKILL.md",
+			files: fstest.MapFS{
+				"SKILL.md": {Data: []byte("---\n---\n")},
+			},
+			folder: "/defs/deploy",
+			want:   "## Skill: deploy\n\nShip it.",
+		},
+		{
+			name:   "support files in a folder",
+			files:  files,
+			folder: "/defs/deploy",
+			want:   "## Skill: deploy\n\nShip it.\n\nSupport files of this skill, in the folder /defs/deploy:\n\n- notes.md\n- scripts/run.sh",
+		},
+		{
+			name:  "support files with no folder",
+			files: files,
+			want:  "## Skill: deploy\n\nShip it.\n\nSupport files of this skill, relative to its folder:\n\n- notes.md\n- scripts/run.sh",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := def.Skill{Name: "deploy", Body: "Ship it.", Files: tt.files}
+
+			assert.Equal(t, tt.want, resolve.SkillText(s, tt.folder))
+		})
+	}
+}
+
+func TestAPreloadedSkillNamesTheFolderOfTheRuntime(t *testing.T) {
+	s := def.Skill{
+		Name:  "deploy",
+		Body:  "Ship it.",
+		Files: fstest.MapFS{"run.sh": {Data: []byte("echo\n")}},
+	}
+	rt := runtime{folder: "/defs"}
+
+	p := planOf(t, agent.Config{Skills: []string{"deploy"}}, def.Set{Skills: []def.Skill{s}}, rt)
+
+	want := []ai.Section{{Name: "skill:deploy", Text: resolve.SkillText(s, "/defs/deploy")}}
+	assert.Equal(t, want, sectionsOf(t, p))
+}
+
+func TestASubagentGetsNoAgents(t *testing.T) {
+	set := def.Set{Agents: []def.Agent{{Name: "a"}, {Name: "b"}}}
+	p := planOf(t, agent.Config{}, set, runtime{})
+
+	child, err := resolve.Subagent(p, "a", runtime{})
+	require.NoError(t, err)
+
+	assert.Empty(t, child.Set.Agents)
+	assert.Len(t, p.Set.Agents, 2, "the plan of the parent keeps its agents")
+}
+
+func TestASkillNameTwiceGivesOneSection(t *testing.T) {
+	set := def.Set{
+		Agents: []def.Agent{{Name: "a", Skills: []string{"lint", "lint"}}},
+		Skills: []def.Skill{{Name: "lint", Body: "Run the linter.", DisableModelInvocation: true}},
+	}
+	want := []ai.Section{{Name: "skill:lint", Text: "## Skill: lint\n\nRun the linter."}}
+
+	p := planOf(t, agent.Config{Agent: "a", Skills: []string{"lint"}}, set, runtime{})
+	assert.Equal(t, []string{"lint"}, p.Config.Skills)
+	assert.Equal(t, want, sectionsOf(t, p))
+
+	child, err := resolve.Subagent(p, "a", runtime{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"lint"}, child.Config.Skills)
+	assert.Equal(t, want, sectionsOf(t, child))
+}

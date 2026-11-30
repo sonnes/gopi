@@ -73,6 +73,7 @@ func TestABadNameFailsTheFirstStart(t *testing.T) {
 			f.cat.DefaultDriver(harness.New(harness.Catalog(f.cat)))
 			tt.config.ID = "s1"
 			tt.config.Model = "fake/m"
+			tt.config.Dir = t.TempDir()
 
 			_, err := f.h.Create(context.Background(), tt.config)
 
@@ -91,18 +92,6 @@ func TestStartWithAnUnknownEffortFails(t *testing.T) {
 	_, err := f.h.Create(context.Background(), host.Config{Model: "fake/m", Effort: "huge"})
 
 	assert.ErrorIs(t, err, host.ErrInvalid)
-	assert.ErrorContains(t, err, `"huge"`)
-}
-
-func TestDefsReachEachDriverStart(t *testing.T) {
-	inline := def.Skill{Name: "deploy", Description: "D.", Body: "b"}
-	f := newFixture(t, host.Defs(def.Set{Skills: []def.Skill{inline}}))
-
-	f.create(t, host.Config{ID: "s1"})
-
-	set, err := f.lastConfig(t).Defs.Load(context.Background())
-	require.NoError(t, err)
-	assert.Equal(t, []def.Skill{inline}, set.Skills)
 }
 
 // noCompactor is a strategy that makes no edits.

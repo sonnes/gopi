@@ -32,8 +32,12 @@ func (a *Agent) Compact(ctx context.Context, instructions string) *agent.Stream 
 		if err != nil {
 			return nil, err
 		}
+		cfg, err := a.config(ctx)
+		if err != nil {
+			return em.Finish(ctx, ai.Usage{}, err)
+		}
 		text := strings.TrimSpace(compactCommand + " " + instructions)
-		return a.drive(ctx, em, []session.Entry{session.Text(text)}, nil, true)
+		return a.drive(ctx, em, cfg, []session.Entry{session.Text(text)}, nil, true)
 	})
 }
 

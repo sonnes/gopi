@@ -71,6 +71,10 @@
 //     tool. The CLI runs only its own tools, and the model sees each
 //     tool of the CLI and of MCP. An approval request still reaches
 //     Approve, so a caller can check its own rules there.
+//   - The CLI asks Approve only for a call that its approval policy
+//     does not trust. So a disallowedTools entry with content, such as
+//     "Bash(git push *)", applies only to a call that asks for
+//     approval. A call that the policy trusts runs with no check.
 //
 // The Mode sets the approval policy and the sandbox of the thread:
 //
@@ -107,26 +111,33 @@
 // Input declines it. Codex has no field for the Message of a decision,
 // so the model does not read it.
 //
-// The agent loads Defs and writes the skills and the agents to a
-// read-only folder in [os.TempDir] at each start of the CLI. The hash of
-// the files names the folder, so sessions with the same definitions
-// share it, and an edit reaches the next process. No session removes
-// the folder. A folder that no start used for 7 days goes away. The agent
-// gives the skills to the CLI with skills/extraRoots/set, and each
-// agent as a role in the config of the thread. A CLI with no
+// At each start of the CLI, the agent loads [def.ForDir] of Defs, Dir,
+// and DefsDirs: Defs, then the folders of DefsDirs in the repository.
+// It applies the agent file, and writes the whole set to a read-only
+// folder in [os.TempDir], because Codex does not read .claude. So an
+// edit of a definition file reaches the next start of the CLI. A run on a CLI that
+// runs keeps the definitions of its start. The hash of the files names
+// the folder, so sessions with the same definitions share it. No session
+// removes the folder. A folder that no start used for 7 days goes away.
+//
+// The agent gives the skills to the CLI with skills/extraRoots/set, and
+// each agent as a role in the config of the thread. A CLI with no
 // skills/extraRoots/set fails with [errors.ErrUnsupported]. A role has
 // no key for the Tools, the DisallowedTools, or the MaxTurns of an
-// agent, so a role runs with each tool of the session. The
-// PermissionMode of an agent file has no effect, because Codex 0.163
-// runs a role with the sandbox of the session. The agent applies the agent file of Agent and
-// the skills of Skills with the rules of
-// docs/concepts/def/agent-file.md: their text goes in the sections. If the first text of a turn is a slash
-// call of a skill, the agent writes "$" for "/", because Codex loads a
-// skill from a mention. A name of Agent or Skills that Defs does not
-// have fails [Durable]. A skill name or an agent name with a slash fails the
-// start of the CLI, because the name is a file name. The agent does not
-// read the instructions of Defs. The CLI also keeps the skills and the
-// agents of its own folders.
+// agent, so a role runs with each tool of the session. Codex has no turn
+// limit, so the agent does not apply the maxTurns key of the agent file
+// of Agent either. The PermissionMode of an agent file has no effect,
+// because Codex 0.163 runs a role with the sandbox of the session. The
+// agent applies the agent file of Agent and the skills of Skills with
+// the rules of docs/concepts/def/agent-file.md: their text goes in the
+// sections. If the first text of a turn is a slash call of a skill, the
+// agent writes "$" for "/", because Codex loads a skill from a mention.
+// The text of a preloaded skill names its folder in the written set, so
+// the model can open its support files. A name of Agent or Skills that
+// the definitions do not have fails [Durable], and each run of an agent
+// of [New] that starts the CLI. A skill name or an agent name with a
+// slash fails the start of the CLI, because the name is a file name. The
+// CLI also keeps the skills and the agents of its own folders.
 //
 // The reasons are in docs/concepts/agent/cli-agent.md,
 // docs/concepts/agent/cli-request.md, and
