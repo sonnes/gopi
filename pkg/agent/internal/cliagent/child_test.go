@@ -42,8 +42,7 @@ func TestOpenChildWritesTheParentOnce(t *testing.T) {
 
 func TestOpenChildOfAnUnsavedParentIsUnsaved(t *testing.T) {
 	ctx := context.Background()
-	c := agent.Config{}
-	core := cliagent.New("test", &c)
+	core := cliagent.New("test")
 
 	child, err := core.OpenChild(ctx, core.SessionID(), "helper", "01", "c1", func(agent.Event) {})
 	require.NoError(t, err)
@@ -54,8 +53,7 @@ func TestOpenChildOfAnUnsavedParentIsUnsaved(t *testing.T) {
 
 func TestOpenChildSendsSubagentEvents(t *testing.T) {
 	ctx := context.Background()
-	c := agent.Config{}
-	core := cliagent.New("test", &c)
+	core := cliagent.New("test")
 	var got []agent.Event
 
 	child, err := core.OpenChild(ctx, "", "helper", "01", "c1", func(ev agent.Event) {

@@ -31,6 +31,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/ai"
@@ -249,6 +250,21 @@ func Removed(deny []string, name string) bool {
 		}
 	}
 	return false
+}
+
+// AccountModel returns the model ID of the spec model if it has the
+// account of spec. For the spec "claude-code/claude-opus-5-5", the
+// model "claude-code/claude-sonnet-5-5" gives "claude-sonnet-5-5". A CLI
+// runs on one account, so a spec of another account, a bare model, and
+// "inherit" give "", and a definition with that model runs the model of
+// its parent.
+func AccountModel(spec, model string) string {
+	account, id, ok := strings.Cut(model, "/")
+	own, _, _ := strings.Cut(spec, "/")
+	if !ok || account != own {
+		return ""
+	}
+	return id
 }
 
 // childTools returns the tools of a subagent: the entries of file that

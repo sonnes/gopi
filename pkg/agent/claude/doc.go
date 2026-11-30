@@ -96,10 +96,11 @@
 //     them, and the log of each child still gets its messages. The
 //     agent calls Wake when the CLI starts a turn between runs.
 //   - The agent loads Defs and writes the skills and the agents to a
-//     folder for each session in the folder gopi-defs of [os.TempDir]. It gives the folder to the
-//     CLI with --add-dir at each start of the CLI, so an edit reaches
-//     the next process, and it removes the folder at Close. A process
-//     that dies leaves its folder until the next start. The agent
+//     read-only folder in [os.TempDir] at each start of the CLI, and
+//     gives the folder to the CLI with --add-dir. The hash of the files
+//     names the folder, so sessions with the same definitions share it,
+//     and an edit reaches the next process. No session removes the
+//     folder. A folder that no start used for 7 days goes away. The agent
 //     applies the agent file of Agent and the skills of Skills with
 //     the rules of docs/concepts/def/agent-file.md: their text goes in
 //     the sections. A name of Agent or Skills that Defs does not have

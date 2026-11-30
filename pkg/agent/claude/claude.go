@@ -104,7 +104,7 @@ func Env(kv ...string) Option {
 // process. The CLI starts on the first run. If c is not valid,
 // each run fails with the error that [Durable] returns.
 func New(c agent.Config, opts ...Option) *Agent {
-	core := cliagent.New(cliName, &c)
+	core := cliagent.New(cliName)
 	cfg, err := resolvedConfig(context.Background(), c, opts)
 	return newAgent(core, cfg, err)
 }
@@ -248,7 +248,7 @@ func (a *Agent) Close() error {
 	if proc != nil {
 		stopErr = proc.stop()
 	}
-	return a.core.Close(stopErr)
+	return stopErr
 }
 
 // ensure returns the running CLI. It starts the CLI and initializes it
@@ -388,7 +388,7 @@ func (a *Agent) command(ctx context.Context) (cmd *exec.Cmd, fresh string, skill
 	if err != nil {
 		return nil, "", def.Set{}, err
 	}
-	skills, folder, err := writeDefs(ctx, a.cfg.Defs, a.core.Defs())
+	skills, folder, err := writeDefs(ctx, a.cfg.Defs, a.cfg.Spec)
 	if err != nil {
 		return nil, "", def.Set{}, fmt.Errorf("claude: %w", err)
 	}

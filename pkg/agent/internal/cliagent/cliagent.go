@@ -1,6 +1,6 @@
 // Package cliagent holds the part of a CLI agent that does not depend
-// on its CLI. A [Core] opens the session of the agent, starts each run,
-// and removes the folder of the definitions at the close. An [Emitter]
+// on its CLI. A [Core] opens the session of the agent and starts each
+// run. An [Emitter]
 // turns the output of the CLI into [agent.Event] values and log
 // entries.
 //
@@ -31,15 +31,11 @@ package cliagent
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/sonnes/gopi/pkg/agent"
-	"github.com/sonnes/gopi/pkg/agent/internal/clidefs"
 	"github.com/sonnes/gopi/pkg/agent/internal/clihook"
 	"github.com/sonnes/gopi/pkg/agent/internal/sections"
 	"github.com/sonnes/gopi/pkg/ai"
@@ -49,9 +45,8 @@ import (
 	"github.com/sonnes/gopi/pkg/tool"
 )
 
-// Core is the session of a CLI agent: its log, its store, its state, the
-// folder of its definitions, and the error of a hook that stopped the
-// CLI. It lives as long as the agent.
+// Core is the session of a CLI agent: its log, its store, its state,
+// and the error of a hook that stopped the CLI. It lives as long as the agent.
 type Core struct {
 	// name is the name of the CLI, such as "claude". Each error of the
 	// core starts with it.
@@ -59,18 +54,12 @@ type Core struct {
 	log   *session.Log
 	store session.Storer
 	state *State
-	defs  *clidefs.Folder
 	stops clihook.StopErr
 }
 
-// New returns the core of an agent of c over an unsaved log. It ignores
-// the Store of c. If c has no SessionID, New gives it a new one, because
-// the folder of the definitions has the name of the session.
-func New(name string, c *agent.Config) *Core {
-	if c.SessionID == "" {
-		c.SessionID = uuid.NewString()
-	}
-	return newCore(name, *c, session.New(), nil)
+// New returns the core of an agent over an unsaved log.
+func New(name string) *Core {
+	return newCore(name, session.New(), nil)
 }
 
 // Open returns the core of an agent of c over the session c.SessionID.
@@ -85,7 +74,7 @@ func Open(ctx context.Context, name string, c agent.Config) (*Core, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newCore(name, c, log, store), nil
+	return newCore(name, log, store), nil
 }
 
 // Resolve returns the plan of an agent of the CLI name with the config
@@ -96,7 +85,7 @@ func Open(ctx context.Context, name string, c agent.Config) (*Core, error) {
 // as [WithDenyRules] says.
 func Resolve(ctx context.Context, name string, c agent.Config) (resolve.Plan, error) {
 	rt := runtime{
-		folder:    clidefs.New("", c.Spec),
+		spec:      c.Spec,
 		skillTool: slices.ContainsFunc(c.Tools, func(t tool.Tool) bool { return t.Info().Name == tool.Skill }),
 	}
 	plan, err := resolve.Agent(ctx, c, rt)
@@ -162,21 +151,20 @@ func WithDenyRules(c agent.Config, deny []string) agent.Config {
 
 // runtime is the [resolve.Runtime] of a CLI.
 type runtime struct {
-	folder    *clidefs.Folder
+	spec      string
 	skillTool bool
 }
 
-func (r runtime) CanRun(model string) bool { return r.folder.Model(model) != "" }
+func (r runtime) CanRun(model string) bool { return resolve.AccountModel(r.spec, model) != "" }
 
 func (r runtime) SkillTool() bool { return r.skillTool }
 
-func newCore(name string, c agent.Config, log *session.Log, store session.Storer) *Core {
+func newCore(name string, log *session.Log, store session.Storer) *Core {
 	return &Core{
 		name:  name,
 		log:   log,
 		store: store,
 		state: NewState(log),
-		defs:  clidefs.New(c.SessionID, c.Spec),
 		stops: clihook.StopErr{Agent: name},
 	}
 }
@@ -198,9 +186,6 @@ func (c *Core) SessionID() string {
 
 // State returns a copy of the state of the agent. See [State.Get].
 func (c *Core) State() agent.State { return c.state.Get() }
-
-// Defs returns the folder of the definition files of the session.
-func (c *Core) Defs() *clidefs.Folder { return c.defs }
 
 // Stops returns the error of the hook that stopped the CLI in the
 // active run. Each process and hook server of the agent keeps its error
@@ -252,12 +237,6 @@ func (c *Core) StartInput(
 		}
 	}
 	return em, change, nil
-}
-
-// Close removes the folder of the definitions, and returns stopErr, the
-// error of the stop of the CLI, joined with the error of the removal.
-func (c *Core) Close(stopErr error) error {
-	return errors.Join(stopErr, c.defs.Remove())
 }
 
 // InterruptTimeout is how long a cancelled run waits for the CLI to end

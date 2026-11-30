@@ -3,6 +3,7 @@ package claude_test
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -96,7 +97,7 @@ model: openai/gpt-5
 Answer.
 `)
 
-	root := defsRoot(t)
+	drivertest.UseTemp(t)
 	starts := claude.Replay(t, nil, "testdata/text.trace")
 	r, err := claude.Driver().Start(context.Background(), agent.Config{
 		SessionID: "s1",
@@ -116,7 +117,7 @@ Answer.
 	assert.NotContains(t, args, "--agents", "the folder holds the agents")
 	assert.NotContains(t, args, "--agent", "the host gives the prompt of the agent of the session")
 
-	written, err := def.Dir("project", filepath.Join(root, "s1", ".claude")).Load(context.Background())
+	written, err := def.Dir("project", filepath.Join(defsFolder(t, starts.Cmds()[0]), ".claude")).Load(context.Background())
 	require.NoError(t, err)
 	byName := make(map[string]def.Agent, len(written.Agents))
 	for _, agent := range written.Agents {
@@ -154,17 +155,21 @@ func defsDir(t *testing.T) string {
 	return dir
 }
 
-// defsRoot gives the test its own temporary directory, and returns the
-// folder that holds the folder of each session.
-func defsRoot(t *testing.T) string {
+// defsFolder returns the folder of the definitions that cmd gives the
+// CLI: the first folder of --add-dir. It is "" if cmd has none.
+func defsFolder(t *testing.T, cmd *exec.Cmd) string {
 	t.Helper()
-	t.Setenv("TMPDIR", t.TempDir())
-	return filepath.Join(os.TempDir(), "gopi-defs")
+	i := slices.Index(cmd.Args, "--add-dir")
+	if i < 0 {
+		return ""
+	}
+	require.Less(t, i+1, len(cmd.Args))
+	return cmd.Args[i+1]
 }
 
 func TestDriverWritesNoEffortForOff(t *testing.T) {
-	claude.Replay(t, nil, "testdata/text.trace")
-	root := defsRoot(t)
+	starts := claude.Replay(t, nil, "testdata/text.trace")
+	drivertest.UseTemp(t)
 	dir := t.TempDir()
 	agents := filepath.Join(dir, "agents")
 	require.NoError(t, os.MkdirAll(agents, 0o755))
@@ -184,7 +189,7 @@ func TestDriverWritesNoEffortForOff(t *testing.T) {
 	_, _, err = run(context.Background(), a, "Say hello")
 	require.NoError(t, err)
 
-	data, err := os.ReadFile(filepath.Join(root, "s1", ".claude", "agents", "quiet.md"))
+	data, err := os.ReadFile(filepath.Join(defsFolder(t, starts.Cmds()[0]), ".claude", "agents", "quiet.md"))
 	require.NoError(t, err)
 	assert.NotContains(t, string(data), "effort")
 }
@@ -195,18 +200,22 @@ func TestDriverConformance(t *testing.T) {
 		NoCLI:           claude.Driver(claude.Binary(filepath.Join(t.TempDir(), "claude"))),
 		Config:          claude.ConfigOf,
 		UnsupportedHook: callHook{},
-		SkillDir:        filepath.Join(".claude", "skills"),
-		WriteDefs: func(t *testing.T, r agent.Runner) {
-			claude.Replay(t, nil, "testdata/text.trace")
+		SkillFile: func(t *testing.T, r agent.Runner, name string) string {
+			starts := claude.Replay(t, nil, "testdata/text.trace")
 			_, err := r.Run(context.Background(), session.Text("Say hello")).Wait()
 			require.NoError(t, err)
+			folder := defsFolder(t, starts.Cmds()[0])
+			if folder == "" {
+				return ""
+			}
+			return filepath.Join(folder, ".claude", "skills", name, "SKILL.md")
 		},
 	})
 }
 
 func TestDriverGivesTheDefsToTheCLI(t *testing.T) {
 	starts := claude.Replay(t, nil, "testdata/text.trace")
-	root := defsRoot(t)
+	drivertest.UseTemp(t)
 
 	r, err := claude.Driver().Start(context.Background(), agent.Config{
 		SessionID: "s1",
@@ -221,10 +230,10 @@ func TestDriverGivesTheDefsToTheCLI(t *testing.T) {
 	_, _, err = run(context.Background(), a, "Say hello")
 	require.NoError(t, err)
 
-	folder := filepath.Join(root, "s1")
 	cmds := starts.Cmds()
 	require.Len(t, cmds, 1)
-	assert.Contains(t, strings.Join(cmds[0].Args, " "), "--add-dir "+folder)
+	folder := defsFolder(t, cmds[0])
+	require.NotEmpty(t, folder, "the CLI gets the folder with --add-dir")
 	agentFile, err := os.ReadFile(filepath.Join(folder, ".claude", "agents", "reviewer.md"))
 	require.NoError(t, err)
 	assert.NotContains(t, string(agentFile), "gpt-6", "the model of another CLI stays out")
@@ -385,7 +394,7 @@ func TestDriverMovesTheTextOfASkillCallLast(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			claude.Replay(t, nil, tt.trace)
-			defsRoot(t)
+			drivertest.UseTemp(t)
 
 			r, err := claude.Driver().Start(context.Background(), agent.Config{
 				SessionID: "s1",

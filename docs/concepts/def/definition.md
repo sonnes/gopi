@@ -44,7 +44,7 @@ A definition is a part of an agent that a person writes: an agent, a skill, or a
 | Change how a folder or an `fs.FS` is read  | `pkg/def/dir.go`        |
 | Change how an agent file or a skill is read | `pkg/def/read_agents.go`, `pkg/def/read_skills.go` |
 | Change how the frontmatter is parsed       | `pkg/def/frontmatter.go` |
-| Change how the files of a CLI are written  | `pkg/store/fs/write.go` |
+| Change how the files of a CLI are written  | `pkg/agent/internal/defsdir/format.go` |
 
 ## Related Concepts
 

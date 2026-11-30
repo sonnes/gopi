@@ -107,11 +107,11 @@
 // Input declines it. Codex has no field for the Message of a decision,
 // so the model does not read it.
 //
-// The agent loads Defs and writes the skills and the agents to a folder
-// for each session at each start of the CLI, so an edit reaches the
-// next process. It removes the folder at Close. A
-// process that dies leaves its folder until the next start. The folder
-// of each session is in the folder gopi-defs of [os.TempDir]. The agent
+// The agent loads Defs and writes the skills and the agents to a
+// read-only folder in [os.TempDir] at each start of the CLI. The hash of
+// the files names the folder, so sessions with the same definitions
+// share it, and an edit reaches the next process. No session removes
+// the folder. A folder that no start used for 7 days goes away. The agent
 // gives the skills to the CLI with skills/extraRoots/set, and each
 // agent as a role in the config of the thread. A CLI with no
 // skills/extraRoots/set fails with [errors.ErrUnsupported]. A role has

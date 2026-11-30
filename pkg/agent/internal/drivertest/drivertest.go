@@ -7,6 +7,7 @@ package drivertest
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,12 +39,10 @@ type Suite struct {
 	// IgnoresToolNames is set for a driver that ignores ToolNames, so the
 	// cases of ToolNames do not run.
 	IgnoresToolNames bool
-	// SkillDir is the folder of the skills in the folder of the
-	// definitions of a session.
-	SkillDir string
-	// WriteDefs makes r write the definitions of its config, as the start
-	// of its CLI does.
-	WriteDefs func(t *testing.T, r agent.Runner)
+	// SkillFile starts the CLI of r, and returns the path of the
+	// SKILL.md file of the skill name that the CLI reads, or "" if the
+	// CLI gets no skill.
+	SkillFile func(t *testing.T, r agent.Runner, name string) string
 	// NoCLI is the driver with a binary that does not exist. A run of
 	// its agent writes the base of the prompt to the log, and then fails
 	// to start the CLI.
@@ -132,6 +131,9 @@ func (s Suite) rejects(t *testing.T) {
 	}
 }
 
+// defs checks that a skill of the Defs reaches the CLI, that two
+// sessions with the same definitions share the file, and that Close
+// leaves the file for the other sessions.
 func (s Suite) defs(t *testing.T) {
 	inCode := def.Set{Skills: []def.Skill{{
 		Name:        "deploy",
@@ -139,21 +141,21 @@ func (s Suite) defs(t *testing.T) {
 		Body:        "Do it.",
 	}}}
 	tests := []struct {
-		name      string
-		defs      def.Source
-		skills    []string
-		wantSkill bool
+		name     string
+		defs     def.Source
+		skills   []string
+		wantBody string
 	}{
 		{
-			name:      "a skill of a folder",
-			defs:      def.Dir("project", skillDir(t)),
-			skills:    []string{"deploy"},
-			wantSkill: true,
+			name:     "a skill of a folder",
+			defs:     def.Dir("project", skillDir(t)),
+			skills:   []string{"deploy"},
+			wantBody: "Deploy it.",
 		},
 		{
-			name:      "a skill in code",
-			defs:      inCode,
-			wantSkill: true,
+			name:     "a skill in code",
+			defs:     inCode,
+			wantBody: "Do it.",
 		},
 		{
 			name: "no Defs",
@@ -161,27 +163,35 @@ func (s Suite) defs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("TMPDIR", t.TempDir())
-			folder := filepath.Join(os.TempDir(), "gopi-defs", sessionID)
+			UseTemp(t)
+			start := func(id string) agent.Runner {
+				r, err := s.Driver.Start(context.Background(), agent.Config{
+					SessionID: id,
+					Store:     session.NewMemoryStore(),
+					Tools:     s.Tools,
+					Defs:      tt.defs,
+					Skills:    tt.skills,
+				})
+				require.NoError(t, err)
+				return r
+			}
+			r := start(sessionID)
+			file := s.SkillFile(t, r, "deploy")
 
-			r, err := s.Driver.Start(context.Background(), agent.Config{
-				SessionID: sessionID,
-				Store:     session.NewMemoryStore(),
-				Tools:     s.Tools,
-				Defs:      tt.defs,
-				Skills:    tt.skills,
-			})
-			require.NoError(t, err)
-			s.WriteDefs(t, r)
-
-			if !tt.wantSkill {
-				assert.NoDirExists(t, folder, "a session with no definitions has no folder")
+			if tt.wantBody == "" {
+				assert.Empty(t, file, "a session with no definitions gives the CLI no skill")
 				require.NoError(t, r.Close())
 				return
 			}
-			assert.FileExists(t, filepath.Join(folder, s.SkillDir, "deploy", "SKILL.md"))
+			data, err := os.ReadFile(file)
+			require.NoError(t, err)
+			assert.Contains(t, string(data), tt.wantBody)
+
+			other := start("s2")
+			assert.Equal(t, file, s.SkillFile(t, other, "deploy"), "sessions with the same definitions share the file")
 			require.NoError(t, r.Close())
-			assert.NoDirExists(t, folder, "the folder lives for the process of the CLI")
+			require.NoError(t, other.Close())
+			assert.FileExists(t, file, "a session does not remove a shared file")
 		})
 	}
 }
@@ -189,7 +199,7 @@ func (s Suite) defs(t *testing.T) {
 // preload checks that the prompt of the agent file and the body of a
 // preloaded skill reach the prompt of the CLI.
 func (s Suite) preload(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	UseTemp(t)
 	set := def.Set{
 		Agents: []def.Agent{{
 			Name:        "reviewer",
@@ -227,7 +237,7 @@ func (s Suite) preload(t *testing.T) {
 // agent file blocks the calls that it matches, in the hooks and in the
 // approve function of the agent, and lets the other calls run.
 func (s Suite) denyRules(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	UseTemp(t)
 	set := def.Set{Agents: []def.Agent{{
 		Name:            "pusher",
 		Description:     "Push the branch.",
@@ -278,6 +288,27 @@ func (s Suite) denyRules(t *testing.T) {
 		})
 	}
 }
+
+// UseTemp gives the test its own temporary directory as TMPDIR. At the
+// end of the test, it makes each folder in it writable, because the
+// folders of the definitions are read only and the test must remove
+// them.
+func UseTemp(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+			if err == nil && e.IsDir() {
+				_ = os.Chmod(path, writableDir)
+			}
+			return nil
+		})
+	})
+}
+
+// writableDir is the mode that lets a test remove a folder.
+const writableDir = 0o700
 
 // skillDir writes a folder with the skill deploy.
 func skillDir(t *testing.T) string {

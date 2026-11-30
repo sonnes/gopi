@@ -301,6 +301,22 @@ func TestTheModelOfASubagent(t *testing.T) {
 	}
 }
 
+func TestAccountModel(t *testing.T) {
+	tests := []struct{ spec, model, want string }{
+		{"claude-code/opus", "", ""},
+		{"claude-code/opus", "inherit", ""},
+		{"claude-code/opus", "sonnet", ""},
+		{"claude-code/opus", "claude-code/sonnet", "sonnet"},
+		{"codex/gpt-6", "claude-code/sonnet", ""},
+		{"codex/gpt-6", "codex/gpt-7", "gpt-7"},
+	}
+	for _, tt := range tests {
+		got := resolve.AccountModel(tt.spec, tt.model)
+
+		assert.Equal(t, tt.want, got, "%s on %s", tt.model, tt.spec)
+	}
+}
+
 func TestTheToolsOfASubagent(t *testing.T) {
 	tests := []struct {
 		name   string

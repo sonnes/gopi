@@ -109,7 +109,7 @@ func Env(vars ...string) Option {
 // The process starts on the first Run. If c is not valid, each
 // run fails with the error that [Durable] returns.
 func New(c agent.Config, opts ...Option) *Agent {
-	core := cliagent.New(cliName, &c)
+	core := cliagent.New(cliName)
 	cfg, err := resolvedConfig(context.Background(), c, opts)
 	return &Agent{
 		core: core,
@@ -226,7 +226,7 @@ func (a *Agent) Close() error {
 	if c != nil {
 		closeErr = c.close()
 	}
-	return a.core.Close(closeErr)
+	return closeErr
 }
 
 // run is the producer behind [Agent.Run].

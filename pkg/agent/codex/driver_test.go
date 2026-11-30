@@ -212,16 +212,8 @@ func defsDir(t *testing.T) string {
 	return dir
 }
 
-// defsRoot gives the test its own temporary directory, and returns the
-// folder that holds the folder of each session.
-func defsRoot(t *testing.T) string {
-	t.Helper()
-	t.Setenv("TMPDIR", t.TempDir())
-	return filepath.Join(os.TempDir(), "gopi-defs")
-}
-
 func TestDriverWritesOnlyTheSkillKeysOfCodex(t *testing.T) {
-	defsRoot(t)
+	drivertest.UseTemp(t)
 	skill := def.Skill{
 		Name:         "deploy",
 		Description:  "D.",
@@ -281,7 +273,7 @@ func TestDriverStartErrorOfTheSkillRoots(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			defsRoot(t)
+			drivertest.UseTemp(t)
 			a := startAgent(t, Driver(Binary(fakeCLI(t, tt.body))), agent.Config{
 				Defs: def.Set{Skills: []def.Skill{{Name: "deploy", Description: "D.", Body: "Do it."}}},
 			})
@@ -360,28 +352,31 @@ func TestDriverConformance(t *testing.T) {
 		Config:           func(r agent.Runner) agent.Config { return r.(*Agent).cfg.Config },
 		Tools:            allTools,
 		IgnoresToolNames: true,
-		SkillDir:         skillsDir,
-		WriteDefs: func(t *testing.T, r agent.Runner) {
+		SkillFile: func(t *testing.T, r agent.Runner, name string) string {
 			a, ok := r.(*Agent)
 			require.True(t, ok, "the driver starts a *codex.Agent")
-			_, _, _, err := a.writeDefs(context.Background())
+			_, skillRoot, _, err := a.writeDefs(context.Background())
 			require.NoError(t, err)
+			if skillRoot == "" {
+				return ""
+			}
+			return filepath.Join(skillRoot, name, "SKILL.md")
 		},
 	})
 }
 
 func TestDriverGivesTheRolesToTheCLI(t *testing.T) {
-	root := defsRoot(t)
+	drivertest.UseTemp(t)
 	a := startAgent(t, Driver(), agent.Config{
 		Spec: "codex/gpt-5",
 		Defs: def.Dir("project", defsDir(t)),
 	})
 
-	_, _, roles, err := a.writeDefs(context.Background())
+	_, skillRoot, roles, err := a.writeDefs(context.Background())
 	require.NoError(t, err)
 	p := a.threadParams("", roles)
 
-	roleFile := filepath.Join(root, "s1", "codex", "agents", "reviewer.toml")
+	roleFile := filepath.Join(filepath.Dir(skillRoot), "codex", "agents", "reviewer.toml")
 	assert.Equal(t, map[string]any{
 		"reviewer": map[string]any{
 			"description": `Review "it".`,
@@ -400,7 +395,7 @@ model_reasoning_effort = "max"
 }
 
 func TestDriverFailsOnARoleNameThatLeavesTheFolder(t *testing.T) {
-	defsRoot(t)
+	drivertest.UseTemp(t)
 	a := startAgent(t, Driver(), agent.Config{
 		Defs: def.Set{Agents: []def.Agent{{Name: "../evil", Description: "E."}}},
 	})

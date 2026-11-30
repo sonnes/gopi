@@ -5,17 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
+	"path"
 	"path/filepath"
-	"slices"
 
-	"github.com/sonnes/gopi/pkg/agent/internal/clidefs"
+	"github.com/sonnes/gopi/pkg/agent/internal/defsdir"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
-	storefs "github.com/sonnes/gopi/pkg/store/fs"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 )
 
-// The folders under the folder of the session, and the extension of a
+// The folders in the folder of the definitions, and the extension of a
 // role file.
 const (
 	skillsDir = "skills"
@@ -23,23 +22,20 @@ const (
 	roleExt   = ".toml"
 )
 
-// The permissions of a role file and its folder.
-const (
-	rolesDirPerm = 0o700
-	roleFilePerm = 0o600
-)
-
 // writeDefs loads the Defs of the config and writes the skills and the
-// roles of the session. It returns the set, the folder of the skills,
-// and the agents table of the next thread. A thread reads a role from
-// its file, so each role needs a file. A skill file of Codex has no key
-// for the model or the allowed tools.
+// roles. It returns the set, the folder of the skills, and the agents
+// table of the next thread. A thread reads a role from its file, so
+// each role needs a file.
 func (a *Agent) writeDefs(ctx context.Context) (def.Set, string, map[string]any, error) {
-	set, err := clidefs.Load(ctx, a.cfg.Defs)
-	if err != nil {
-		return def.Set{}, "", nil, err
+	set := def.Set{}
+	if a.cfg.Defs != nil {
+		loaded, err := a.cfg.Defs.Load(ctx)
+		if err != nil {
+			return def.Set{}, "", nil, err
+		}
+		set = loaded
 	}
-	folder, err := a.core.Defs().Prepare(set)
+	folder, err := defsdir.Write(set, encoder{spec: a.cfg.Spec})
 	if err != nil || folder == "" {
 		return set, "", nil, err
 	}
@@ -47,57 +43,64 @@ func (a *Agent) writeDefs(ctx context.Context) (def.Set, string, map[string]any,
 	var skillRoot string
 	if len(set.Skills) > 0 {
 		skillRoot = filepath.Join(folder, skillsDir)
-		files := slices.Clone(set.Skills)
-		for i := range files {
-			files[i].Model = ""
-			files[i].AllowedTools = nil
-		}
-		if err := storefs.WriteSkills(skillRoot, files); err != nil {
-			return def.Set{}, "", nil, err
-		}
 	}
-	roles, err := writeRoles(filepath.Join(folder, filepath.FromSlash(rolesDir)), set.Agents, a.core.Defs())
-	if err != nil {
-		return def.Set{}, "", nil, err
+	var roles map[string]any
+	if len(set.Agents) > 0 {
+		roles = make(map[string]any, len(set.Agents))
+	}
+	for _, agent := range set.Agents {
+		file := filepath.Join(folder, filepath.FromSlash(rolePath(agent.Name)))
+		roles[agent.Name] = map[string]any{
+			"description": agent.Description,
+			"config_file": file,
+		}
 	}
 	return set, skillRoot, roles, nil
 }
 
-// writeRoles writes a role file for each agent to dir, and returns the
-// agents table of the config of a thread. A role has no key for the
-// Tools, the DisallowedTools, or the MaxTurns of an agent, so it runs
-// with each tool of the session. The role file has no key for the
-// PermissionMode of an agent, because Codex 0.163 runs a role with the sandbox of the session
-// even if the file sets sandbox_mode. It has no key for the Skills of an
-// agent: the CLI lists each skill to the role. A name that
-// [storefs.CheckName] rejects fails the write.
-func writeRoles(dir string, agents []def.Agent, f *clidefs.Folder) (map[string]any, error) {
-	if len(agents) == 0 {
-		return nil, nil
-	}
-	if err := os.MkdirAll(dir, rolesDirPerm); err != nil {
-		return nil, fmt.Errorf("write the roles: %w", err)
-	}
+// encoder gives the files of a set in the layout of Codex: a skill
+// folder, and a role file for each agent. A skill file of Codex has no
+// key for the model or the allowed tools.
+//
+// A role has no key for the Tools, the DisallowedTools, or the MaxTurns
+// of an agent, so it runs with each tool of the session. The role file
+// has no key for the PermissionMode of an agent, because Codex 0.163
+// runs a role with the sandbox of the session even if the file sets
+// sandbox_mode. It has no key for the Skills of an agent: the CLI lists
+// each skill to the role.
+type encoder struct {
+	spec string
+}
 
-	roles := make(map[string]any, len(agents))
-	for _, a := range agents {
-		if err := storefs.CheckName(a.Name); err != nil {
+func (encoder) Name() string { return cliName }
+
+func (e encoder) Files(set def.Set) (map[string]defsdir.File, error) {
+	skills := make([]def.Skill, len(set.Skills))
+	for i, s := range set.Skills {
+		s.Model = ""
+		s.AllowedTools = nil
+		skills[i] = s
+	}
+	files := map[string]defsdir.File{}
+	if err := defsdir.AddSkills(files, skillsDir, skills); err != nil {
+		return nil, err
+	}
+	for _, a := range set.Agents {
+		if err := defsdir.CheckName(a.Name); err != nil {
 			return nil, err
 		}
-		file := filepath.Join(dir, a.Name+roleExt)
-		data, err := roleData(a, f.Model(a.Model))
+		data, err := roleData(a, resolve.AccountModel(e.spec, a.Model))
 		if err != nil {
-			return nil, fmt.Errorf("write the role %s: %w", a.Name, err)
+			return nil, fmt.Errorf("the role %s: %w", a.Name, err)
 		}
-		if err := os.WriteFile(file, data, roleFilePerm); err != nil {
-			return nil, fmt.Errorf("write the role %s: %w", a.Name, err)
-		}
-		roles[a.Name] = map[string]any{
-			"description": a.Description,
-			"config_file": file,
-		}
+		files[rolePath(a.Name)] = defsdir.File{Data: data}
 	}
-	return roles, nil
+	return files, nil
+}
+
+// rolePath returns the path of the role file of the agent name.
+func rolePath(name string) string {
+	return path.Join(rolesDir, name+roleExt)
 }
 
 // roleData returns the TOML text of the role of a. The CLI fails on a
