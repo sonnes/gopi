@@ -193,6 +193,7 @@ func TestDriverConformance(t *testing.T) {
 	drivertest.Run(t, drivertest.Suite{
 		Driver:          claude.Driver(),
 		NoCLI:           claude.Driver(claude.Binary(filepath.Join(t.TempDir(), "claude"))),
+		Config:          claude.ConfigOf,
 		UnsupportedHook: callHook{},
 		SkillDir:        filepath.Join(".claude", "skills"),
 		WriteDefs: func(t *testing.T, r agent.Runner) {

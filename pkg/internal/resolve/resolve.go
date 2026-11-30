@@ -22,7 +22,8 @@
 //   - A subagent runs the model of its file only if the runtime can run
 //     it. Otherwise it runs the model of the parent.
 //
-// An unknown mode or effort in a file is an error.
+// An unknown mode or effort, or a disallowedTools entry that does not
+// parse as a rule, is an error.
 package resolve
 
 import (
@@ -70,6 +71,12 @@ type Plan struct {
 	// Sections are the prompt of the agent file, the skill rules, and
 	// the body of each preloaded skill, in that order.
 	Sections []ai.Section
+	// Disallowed is the disallowedTools key of the agent file. Config.Deny
+	// holds it after the Deny rules of the config. The caller of a
+	// driver checks the Deny rules of the config, but not the rules of
+	// the file, so a driver that does not check the content of a Deny
+	// rule checks these itself.
+	Disallowed []string
 	// MaxTurns is the maxTurns key of the agent file, or 0 for no
 	// limit. agent.Config has no field for it, so a driver reads it
 	// here.
@@ -117,6 +124,9 @@ func Agent(ctx context.Context, cfg agent.Config, rt Runtime) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	if err := checkDisallowed(file); err != nil {
+		return Plan{}, err
+	}
 	out.Deny = joined(cfg.Deny, file.DisallowedTools)
 	out.Skills = joined(cfg.Skills, file.Skills)
 	return newPlan(out, set, file, cfg.Sections, rt)
@@ -156,6 +166,9 @@ func Subagent(p Plan, name string, rt Runtime) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	if err := checkDisallowed(file); err != nil {
+		return Plan{}, err
+	}
 	out.Deny = joined(parent.Deny, file.DisallowedTools)
 	out.Skills = slices.Clone(file.Skills)
 	return newPlan(out, p.Defs, file, nil, rt)
@@ -171,10 +184,11 @@ func newPlan(cfg agent.Config, set def.Set, file def.Agent, more agent.SystemFun
 	cfg.Defs = set
 	cfg.Sections = withMore(sections, more)
 	return Plan{
-		Config:   cfg,
-		Defs:     set,
-		Sections: sections,
-		MaxTurns: file.MaxTurns,
+		Config:     cfg,
+		Defs:       set,
+		Sections:   sections,
+		Disallowed: slices.Clone(file.DisallowedTools),
+		MaxTurns:   file.MaxTurns,
 	}, nil
 }
 
@@ -268,6 +282,17 @@ func stricter(mode permission.Mode, file def.Agent) (permission.Mode, error) {
 		return "", fmt.Errorf("resolve: agent file %q: %w", file.Name, err)
 	}
 	return permission.Stricter(mode, m), nil
+}
+
+// checkDisallowed returns an error for an entry of the disallowedTools
+// key of file that does not parse as a rule.
+func checkDisallowed(file def.Agent) error {
+	for _, rule := range file.DisallowedTools {
+		if err := permission.CheckRule(rule); err != nil {
+			return fmt.Errorf("resolve: agent file %q: %w", file.Name, err)
+		}
+	}
+	return nil
 }
 
 // fileEffort returns the effort of file. An unknown effort is an

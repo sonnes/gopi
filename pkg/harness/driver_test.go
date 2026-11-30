@@ -99,6 +99,39 @@ func TestStartRunsTheAgentFileOfTheConfig(t *testing.T) {
 	assert.NotContains(t, toolNames(a), "echo", "the file removes the tool")
 }
 
+func TestADenyRuleOfTheAgentFileBlocksAMatchingCall(t *testing.T) {
+	type bashInput struct {
+		Command string `json:"command"`
+	}
+	var ran []string
+	bash := tool.New(tool.Bash, func(_ context.Context, in bashInput) (string, error) {
+		ran = append(ran, in.Command)
+		return "ok", nil
+	}, tool.Description("Run a command."))
+	p := &script{responses: []ai.Message{
+		callTool("c1", tool.Bash, `{"command":"git push origin main"}`),
+		callTool("c2", tool.Bash, `{"command":"git status"}`),
+		reply("done"),
+	}}
+	h := harness.New(with(base(p), harness.Toolset(harness.Tools(bash)))...)
+	file := def.Agent{
+		Name:            "pusher",
+		DisallowedTools: []string{"Bash(git push *)"},
+	}
+
+	a := start(t, h, agent.Config{
+		SessionID: "s1",
+		Spec:      "fake/one",
+		Mode:      permission.Bypass,
+		Defs:      def.Set{Agents: []def.Agent{file}},
+		Agent:     "pusher",
+	})
+	run(t, a, "push")
+
+	assert.Equal(t, []string{"git status"}, ran, "the policy denies git push, also in bypass mode")
+	assert.Contains(t, toolNames(a), tool.Bash, "a rule with content keeps the tool")
+}
+
 func TestStartAddsTheHooksAndTheTools(t *testing.T) {
 	p := &script{responses: []ai.Message{
 		callTool("c1", "echo", `{"s":"x"}`),

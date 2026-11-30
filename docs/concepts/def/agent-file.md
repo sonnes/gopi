@@ -29,6 +29,8 @@ flowchart LR
 - A field that the config sets wins, and the file fills each empty field. The config of a session is the choice of a person, and the file is a default.
 - The permission mode is the stricter of the mode of the config and the mode of the file. A file then cannot give more access than a person gave. An empty mode counts as `default`.
 - An entry of `disallowedTools` with no content removes the tool. An entry with content is a Deny rule. The rule is the same for a main agent and a subagent, so one file has one meaning on each path.
+- The harness checks a Deny rule with content in its permission policy. A CLI takes only a whole tool to remove, so a CLI driver checks a rule of the file in a `BeforeTool` hook and in the approve function. The host checks the rules of the session config.
+- Codex runs no hook, so on Codex a rule of the file blocks only a call that asks for approval. An agent with no approve function gets no check.
 - The plan gives the prompt of the file, the skill rules, and the body of each preloaded skill as sections. Each driver sends them, so a preload works on Claude Code and Codex, and a CLI session gets the same skill rules as a harness session.
 - The skill rules go to the model only if the runtime has a skill tool, the config keeps it, and one skill is callable by the model. The prompt then never names a tool that the model does not have.
 - A subagent gets the model of its file only if the runtime can run it. Agent files from other tools name models such as `sonnet`, so such a file runs on the model of the parent.

@@ -48,6 +48,9 @@ type Suite struct {
 	// its agent writes the base of the prompt to the log, and then fails
 	// to start the CLI.
 	NoCLI agent.Driver
+	// Config returns the config that the agent r runs, after the driver
+	// applied the agent file.
+	Config func(r agent.Runner) agent.Config
 }
 
 // Run runs every case as a subtest of t.
@@ -55,6 +58,7 @@ func Run(t *testing.T, s Suite) {
 	t.Run("Rejects", s.rejects)
 	t.Run("Defs", s.defs)
 	t.Run("Preload", s.preload)
+	t.Run("DenyRules", s.denyRules)
 }
 
 func (s Suite) rejects(t *testing.T) {
@@ -217,6 +221,62 @@ func (s Suite) preload(t *testing.T) {
 		{Name: "skill:deploy", Text: "## Skill: deploy\n\nDo it."},
 		{Name: "skill:lint", Text: "## Skill: lint\n\nLint it."},
 	}, r.State().Sections())
+}
+
+// denyRules checks that a disallowedTools entry with content of the
+// agent file blocks the calls that it matches, in the hooks and in the
+// approve function of the agent, and lets the other calls run.
+func (s Suite) denyRules(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	set := def.Set{Agents: []def.Agent{{
+		Name:            "pusher",
+		Description:     "Push the branch.",
+		DisallowedTools: []string{"Bash(git push *)"},
+	}}}
+	allow := func(context.Context, agent.ApprovalRequest) (agent.Decision, error) {
+		return agent.Decision{Allow: true}, nil
+	}
+	r, err := s.Driver.Start(context.Background(), agent.Config{
+		SessionID: sessionID,
+		Store:     session.NewMemoryStore(),
+		Tools:     s.Tools,
+		Defs:      set,
+		Agent:     "pusher",
+		Approve:   allow,
+	})
+	require.NoError(t, err)
+	defer func() { _ = r.Close() }()
+	c := s.Config(r)
+
+	tests := []struct {
+		command string
+		denied  bool
+	}{
+		{command: "git push origin main", denied: true},
+		{command: "git status"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.command, func(t *testing.T) {
+			call := ai.ToolCall{
+				ID:    "c1",
+				Name:  tool.Bash,
+				Input: []byte(`{"command":"` + tt.command + `"}`),
+			}
+
+			_, hookErr := agent.RunBeforeTool(context.Background(), c.Hooks, r.State, c.Approve, call)
+			d, err := c.Approve(context.Background(), agent.ApprovalRequest{Call: call})
+			require.NoError(t, err)
+
+			if tt.denied {
+				var deny *agent.DenyError
+				assert.ErrorAs(t, hookErr, &deny, "the hook blocks the call")
+				assert.False(t, d.Allow, "the approve function denies the call")
+				return
+			}
+			assert.NoError(t, hookErr)
+			assert.True(t, d.Allow)
+		})
+	}
 }
 
 // skillDir writes a folder with the skill deploy.

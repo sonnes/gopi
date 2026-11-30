@@ -147,6 +147,7 @@ func TestAnUnknownValueInAFileIsAnError(t *testing.T) {
 		{name: "mode", file: def.Agent{Name: "a", PermissionMode: "yolo"}},
 		{name: "effort", file: def.Agent{Name: "a", Effort: "huge"}},
 		{name: "skill", file: def.Agent{Name: "a", Skills: []string{"typo"}}},
+		{name: "disallowed rule", file: def.Agent{Name: "a", DisallowedTools: []string{"Bash(git push"}}},
 	}
 	for _, tt := range tests {
 		set := def.Set{Agents: []def.Agent{tt.file}}
@@ -265,7 +266,9 @@ func TestDisallowedToolsHaveOneMeaning(t *testing.T) {
 		assert.True(t, resolve.Keeps(cfg, "bash"), "an entry with content is a Deny rule")
 	}
 	t.Run("main agent", func(t *testing.T) {
-		check(t, planOf(t, agent.Config{Agent: "a", Deny: []string{"read_file"}}, set, runtime{}).Config)
+		p := planOf(t, agent.Config{Agent: "a", Deny: []string{"read_file"}}, set, runtime{})
+		check(t, p.Config)
+		assert.Equal(t, file.DisallowedTools, p.Disallowed, "a driver checks the rules of the file")
 	})
 	t.Run("subagent", func(t *testing.T) {
 		p := planOf(t, agent.Config{Deny: []string{"read_file"}}, set, runtime{})

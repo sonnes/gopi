@@ -357,6 +357,7 @@ func TestDriverConformance(t *testing.T) {
 	drivertest.Run(t, drivertest.Suite{
 		Driver:           Driver(),
 		NoCLI:            Driver(Binary(filepath.Join(t.TempDir(), "codex"))),
+		Config:           func(r agent.Runner) agent.Config { return r.(*Agent).cfg.Config },
 		Tools:            allTools,
 		IgnoresToolNames: true,
 		SkillDir:         skillsDir,

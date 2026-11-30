@@ -8,8 +8,12 @@ import (
 	"time"
 
 	"github.com/sonnes/gopi/internal/stdiorr"
+	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/agent/internal/cliproc"
 )
+
+// ConfigOf returns the config that the agent r runs.
+func ConfigOf(r agent.Runner) agent.Config { return r.(*Agent).cfg.Config }
 
 // Starts records the commands that the agents of a test started.
 type Starts struct {

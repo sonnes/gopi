@@ -44,6 +44,7 @@ import (
 	"github.com/sonnes/gopi/pkg/agent/internal/sections"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/internal/resolve"
+	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
 )
@@ -90,7 +91,9 @@ func Open(ctx context.Context, name string, c agent.Config) (*Core, error) {
 // Resolve returns the plan of an agent of the CLI name with the config
 // c. See [resolve.Agent]. The CLI runs a subagent on a spec of the
 // account of c.Spec only, and it has a skill tool if the Tools of c
-// have [tool.Skill].
+// have [tool.Skill]. The config of the plan blocks each call that a
+// rule with content of the disallowedTools of the agent file matches,
+// as [WithDenyRules] says.
 func Resolve(ctx context.Context, name string, c agent.Config) (resolve.Plan, error) {
 	rt := runtime{
 		folder:    clidefs.New("", c.Spec),
@@ -100,7 +103,61 @@ func Resolve(ctx context.Context, name string, c agent.Config) (resolve.Plan, er
 	if err != nil {
 		return resolve.Plan{}, fmt.Errorf("%s: %w", name, err)
 	}
+	plan.Config = WithDenyRules(plan.Config, plan.Disallowed)
 	return plan, nil
+}
+
+// WithDenyRules returns c with a check of each rule of deny that has
+// content, such as "Bash(git push *)". A CLI takes only a whole tool to
+// remove, so the agent checks such a rule itself:
+//
+//   - A BeforeTool hook denies a call that a rule matches. Claude Code
+//     calls it for each tool call.
+//   - The Approve function of c denies a request for such a call. A
+//     CLI with no hooks, such as Codex, asks for each call that its
+//     approval policy does not trust. A nil Approve stays nil, because
+//     it changes the approval policy of Codex.
+//
+// The rules match as in [permission.Rules.Check], from the Dir of c.
+func WithDenyRules(c agent.Config, deny []string) agent.Config {
+	var content []string
+	for _, rule := range deny {
+		if _, rest := tool.SplitRule(rule); rest != "" {
+			content = append(content, rule)
+		}
+	}
+	if len(content) == 0 {
+		return c
+	}
+	rules := permission.Rules{Deny: content}
+	dir := c.Dir
+	denied := func(call ai.ToolCall) (string, bool) {
+		match, rule, err := rules.Check(call, dir)
+		if err != nil {
+			return err.Error(), true
+		}
+		if match != permission.DenyMatch {
+			return "", false
+		}
+		return permission.DenyReason(rule, call.Name), true
+	}
+
+	hook := agent.BeforeTool(func(_ context.Context, _ agent.State, call ai.ToolCall) (ai.ToolCall, error) {
+		if reason, ok := denied(call); ok {
+			return call, agent.Deny(reason)
+		}
+		return call, nil
+	})
+	c.Hooks = append(slices.Clip(c.Hooks), hook)
+	if approve := c.Approve; approve != nil {
+		c.Approve = func(ctx context.Context, req agent.ApprovalRequest) (agent.Decision, error) {
+			if reason, ok := denied(req.Call); ok {
+				return agent.Decision{Message: reason}, nil
+			}
+			return approve(ctx, req)
+		}
+	}
+	return c
 }
 
 // runtime is the [resolve.Runtime] of a CLI.
