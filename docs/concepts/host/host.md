@@ -68,6 +68,7 @@ flowchart LR
 | Change how the rules and the grants decide a call   | `pkg/host/rules.go`     |
 | Change how a reader gets the state and the events   | `pkg/host/hub.go`       |
 | Change a one-shot call                              | `pkg/host/call.go`      |
+| List the skills that a session of a config can call | `pkg/host/host.go`      |
 
 ## Related Concepts
 

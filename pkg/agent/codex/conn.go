@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/sonnes/gopi/pkg/agent"
+	"github.com/sonnes/gopi/pkg/agent/internal/cliagent"
 	"github.com/sonnes/gopi/pkg/agent/internal/cliproc"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
@@ -64,8 +65,13 @@ type conn struct {
 	// the approve function gets the same call as the log.
 	items map[string]ai.ToolCall
 
-	// skills are the skills that the process got.
-	skills def.Set
+	// set is the gopi set that the process got, and skillKey is the
+	// key of its skill list.
+	set      def.Set
+	skillKey cliagent.SkillKey
+	// skills are the skills that a user of the process can call, from
+	// skills/list. It is nil until a run needs it.
+	skills []agent.Skill
 }
 
 // dial starts the reader of p. approve answers the approval requests,
@@ -360,6 +366,24 @@ func unknownMethod(err error, method string) bool {
 	return rpc.Code == errMethodNotFound || invalid
 }
 
+// setSkillRoot adds the folder skillRoot of the gopi skills to the
+// connection. An empty skillRoot adds nothing.
+func (c *conn) setSkillRoot(ctx context.Context, skillRoot string) error {
+	if skillRoot == "" {
+		return nil
+	}
+	roots := skillRootsParams{ExtraRoots: []string{skillRoot}}
+	var result json.RawMessage
+	err := c.call(ctx, methodSkillRoots, roots, &result)
+	if unknownMethod(err, methodSkillRoots) {
+		return fmt.Errorf("%w: the config field Defs: %w", errors.ErrUnsupported, err)
+	}
+	if err != nil {
+		return fmt.Errorf("codex: set the skill roots: %w", err)
+	}
+	return nil
+}
+
 // handshake initializes the connection, then starts the thread, or
 // resumes it if params has a thread ID.
 func (c *conn) handshake(ctx context.Context, params threadParams, skillRoot string) (threadResult, error) {
@@ -367,16 +391,8 @@ func (c *conn) handshake(ctx context.Context, params threadParams, skillRoot str
 	if err := c.initialize(ctx); err != nil {
 		return res, err
 	}
-	if skillRoot != "" {
-		roots := skillRootsParams{ExtraRoots: []string{skillRoot}}
-		var result json.RawMessage
-		err := c.call(ctx, methodSkillRoots, roots, &result)
-		if unknownMethod(err, methodSkillRoots) {
-			return res, fmt.Errorf("%w: the config field Defs: %w", errors.ErrUnsupported, err)
-		}
-		if err != nil {
-			return res, fmt.Errorf("codex: set the skill roots: %w", err)
-		}
+	if err := c.setSkillRoot(ctx, skillRoot); err != nil {
+		return res, err
 	}
 	method := "thread/start"
 	if params.ThreadID != "" {

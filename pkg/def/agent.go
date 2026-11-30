@@ -81,6 +81,15 @@ func (a Agent) InheritsModel() bool {
 	return a.Model == "" || strings.EqualFold(a.Model, inheritModel)
 }
 
+// OwnModel returns the model of the agent file, and false if the agent
+// inherits the model of its parent, as [Agent.InheritsModel] reports.
+func (a Agent) OwnModel() (string, bool) {
+	if a.InheritsModel() {
+		return "", false
+	}
+	return a.Model, true
+}
+
 // clone returns a copy of a with new lists and a new Extra.
 func (a Agent) clone() Agent {
 	a.Tools = slices.Clone(a.Tools)

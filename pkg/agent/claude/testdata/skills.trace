@@ -1,0 +1,5 @@
+stdiorr trace v1
+# Hand-written. The initialize response lists the gopi skill lint, the
+# skill review that only the CLI knows, and the command compact.
+> {"type":"control_request","request_id":"req_1","request":{"subtype":"initialize"}}
+< {"type":"control_response","response":{"subtype":"success","request_id":"req_1","response":{"commands":[{"name":"lint","description":"The CLI lint.","argumentHint":""},{"name":"review","description":"Review a diff.","argumentHint":"<pr>"},{"name":"compact","description":"Compact the conversation.","builtin":true}],"models":[]}}}

@@ -20,7 +20,6 @@ import (
 	"github.com/sonnes/gopi/pkg/agent/internal/cliproc"
 	"github.com/sonnes/gopi/pkg/agent/internal/emittest"
 	"github.com/sonnes/gopi/pkg/ai"
-	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/session"
 )
@@ -1177,9 +1176,7 @@ func TestRecordedApproval(t *testing.T) {
 }
 
 func TestUserInputsMentionASkill(t *testing.T) {
-	skills := def.Set{Skills: []def.Skill{
-		{Name: "lw-tasks"},
-	}}
+	skills := []agent.Skill{{Name: "lw-tasks"}}
 	image := ai.File{MediaType: "image/png", Data: []byte("png")}
 
 	tests := []struct {

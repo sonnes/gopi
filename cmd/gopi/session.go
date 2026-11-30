@@ -13,7 +13,6 @@ import (
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/catalog"
-	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/host"
 	"github.com/sonnes/gopi/pkg/permission"
 )
@@ -111,7 +110,7 @@ func openSession(ctx context.Context, h *host.Host, o options, m models) (host.S
 		return sess, err
 	}
 
-	model, err := m.pickModel(ctx, o, dir)
+	model, err := m.pickModel(ctx, h, o, dir)
 	if err != nil {
 		return host.Session{}, err
 	}
@@ -137,18 +136,19 @@ func openSession(ctx context.Context, h *host.Host, o options, m models) (host.S
 // pickModel returns the model of a new session of o in dir: --model,
 // then the model of the agent file of --agent if it does not inherit,
 // then the first model of the first provider with models.
-func (m models) pickModel(ctx context.Context, o options, dir string) (string, error) {
+func (m models) pickModel(ctx context.Context, h *host.Host, o options, dir string) (string, error) {
 	if o.model != "" {
 		return o.model, nil
 	}
 	if o.agent != "" {
-		set, err := def.ForDir(defs(o), dir, o.defsDirs...).Load(ctx)
+		set, err := h.Definitions(host.Config{Dir: dir, DefsDirs: o.defsDirs}).Load(ctx)
 		if err != nil {
 			return "", err
 		}
-		a, ok := set.Agent(o.agent)
-		if ok && !a.InheritsModel() {
-			return a.Model, nil
+		if a, ok := set.Agent(o.agent); ok {
+			if model, ok := a.OwnModel(); ok {
+				return model, nil
+			}
 		}
 	}
 	spec := defaultSpec(m.ds, m.found)

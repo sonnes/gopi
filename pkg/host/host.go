@@ -17,6 +17,7 @@ import (
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/catalog"
 	"github.com/sonnes/gopi/pkg/def"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
@@ -319,6 +320,40 @@ func (h *Host) Create(ctx context.Context, config Config) (Session, error) {
 	}
 	err = s.startAgent(ctx)
 	return s.snapshot(), err
+}
+
+// Definitions returns the definitions that a session of config loads:
+// [Defs], then the folders of DefsDirs in the repository of Dir. A
+// driver resolves the agent file of config against the same source.
+func (h *Host) Definitions(config Config) def.Source {
+	return resolve.Source(agent.Config{
+		Defs:     h.defs,
+		Dir:      config.Dir,
+		DefsDirs: config.DefsDirs,
+	})
+}
+
+// Skills returns the skills that a session of config can call, sorted
+// by name. It builds the [agent.Config] of config as [Host.Create] does,
+// and asks the driver of config, which must implement
+// [agent.SkillLister]. The driver of a CLI can start its CLI for the
+// list. Skills creates no session. A config that Create refuses gives
+// an error that wraps [ErrInvalid].
+func (h *Host) Skills(ctx context.Context, config Config) ([]agent.Skill, error) {
+	d, c, err := h.agentConfig(config)
+	if err != nil {
+		return nil, fmt.Errorf("host: skills: %w", err)
+	}
+	lister, ok := d.(agent.SkillLister)
+	if !ok {
+		return nil, fmt.Errorf("host: skills: the driver %T does not list skills", d)
+	}
+	skills, err := lister.Skills(ctx, c)
+	if err != nil {
+		return nil, fmt.Errorf("host: skills: %w", err)
+	}
+	slices.SortStableFunc(skills, func(a, b agent.Skill) int { return cmp.Compare(a.Name, b.Name) })
+	return skills, nil
 }
 
 // agentConfig returns the driver of config, and the [agent.Config] of a

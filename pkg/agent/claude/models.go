@@ -22,9 +22,19 @@ const defaultAlias = "default"
 var listTimeout = 30 * time.Second
 
 // initResponse is the part of the initialize response that lists the
-// models of the CLI.
+// models and the commands of the CLI.
 type initResponse struct {
-	Models []listedModel `json:"models"`
+	Models   []listedModel   `json:"models"`
+	Commands []listedCommand `json:"commands"`
+}
+
+// listedCommand is one command of the initialize response: a skill, a
+// command of a plugin, or a command that the CLI has built in. Builtin
+// marks an item that the CLI ships, such as "compact".
+type listedCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Builtin     bool   `json:"builtin"`
 }
 
 // listedModel is one model of the initialize response. Value is what

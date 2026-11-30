@@ -25,6 +25,7 @@ A driver starts an agent of one kind for one session. The harness, the Claude Co
   Checker ............. claude-code and codex
   Loginer ............. claude-code and codex
     + LinkReader ...... claude-code and codex
+  SkillLister ......... the harness, claude-code, and codex
 ```
 
 ## Design
@@ -42,7 +43,7 @@ A driver starts an agent of one kind for one session. The harness, the Claude Co
 - `Limits` are hard limits that hold in each mode, also in bypass mode. Each driver maps a limit to the control of its agent: the harness to its permission policy and its fence, Claude Code to its settings, and Codex to the `workspace-write` sandbox. Codex has no control for reads outside the roots, so that limit fails its start. The zero `Limits` sets no limit, so a caller asks for each limit by name.
 - A Codex role has no key for the tools or the turn limit of an agent, so a role runs with each tool of the session. The driver gives the role and does not fail, because an agent file with a `tools` key is common. Codex 0.163 also runs a role with the sandbox of the session, even if the role file sets `sandbox_mode`, so the file does not hold the mode of an agent. The cost: a read-only agent can write on Codex.
 - Each driver applies the [agent file](../def/agent-file.md) and the preloaded skills of its config at each start, with one package, so a field means the same on each driver. A name of `Agent` or `Skills` that the definitions do not have fails `Start` on each driver.
-- A driver of a CLI writes a slash call in the form that its CLI loads, with the name that the CLI knows. Claude Code loads a skill only from the start of the last text block of a user line, so the driver moves the text of the call after the files. Codex loads a skill from a mention, so the driver writes `$` for `/`. A text that names no skill goes as it is.
+- A driver of a CLI writes a slash call of a listed skill in the form that its CLI loads. Claude Code loads a skill only from the start of the last text block of a user line, so the driver moves the text of the call after the files. Codex loads a skill from a mention, so the driver writes `$` for `/`. A text that names no listed skill goes as it is. Codex asks `skills/list` only for a call of a name that the gopi set does not have, so a run with no such call sends no extra request.
 - A driver of a CLI writes the whole set, with the definitions of the repository. Codex does not read `.claude`. Claude Code reads it too, but the repository wins there as in `def.ForDir`, so the CLI sees the same content.
 - The text of a preloaded skill names the folder of its support files: the folder in the written set on a CLI, and the folder of its `SKILL.md` on the harness. The model then opens a support file with its file tools.
 - Claude Code gets the `maxTurns` key of the agent file as `--max-turns`. Codex has no turn limit, so a Codex agent runs with no limit.
@@ -52,6 +53,8 @@ A driver starts an agent of one kind for one session. The harness, the Claude Co
 - If the harness or Claude Code cannot call a hook point of a hook, `Start` fails, because a hook that guards a call must not miss one. A hook that implements no point fails too, because its method is misspelled. The cost: one set of hooks does not run on every driver.
 - The approve function and the hook points have the same types for each driver, so a caller writes them once. The approve function takes one `agent.ApprovalRequest`, so an agent can add a field with no change to each approve function. Each driver gives the gopi name of a tool, as [Tool Name](../tool/name.md) describes, so a rule and a hook also match on each driver.
 - A driver of a CLI reads the model ID of the resolved model, and the harness resolves the spec in its own catalog.
+- A skill lister gives the skills that a session of a config can call, from the source that the session loads. The harness lists the set of its plan, Claude Code adds the commands of its initialize response, and Codex adds the enabled skills of `skills/list`. So a list has the skills of `~/.claude`, of a plugin, and of Codex, and a gopi skill keeps its scope.
+- A driver of a CLI keeps each list in a cache, by folder and by the hash of the set, because a list costs one start of the CLI. On Claude Code, the key also has the `AddDirs`, because the CLI reads the skills of each `--add-dir` folder. The driver computes the hash before it writes the folder, so a hit does no work on the folder. A second list of a key waits for the list in progress, so one key starts at most one CLI at a time. Each start of the CLI for a session puts its list in the cache. The cost: a skill that a person adds outside gopi reaches a list only after the cache time ends or the next start of a session.
 - A checker reports its [driver status](https://pkg.go.dev/github.com/sonnes/gopi/pkg/agent#Status) with the setup of the driver, so a caller checks what a session starts with.
 - A loginer returns the sign-in command of its CLI and does not start it. The caller starts the command on a PTY and shows the screens of the CLI to the person. So the caller names no flag of a CLI. When ctx ends, the command stops with its whole process group, so no helper of the CLI stays. Claude Code runs `claude auth login --claudeai`. Codex runs `codex login --device-auth`.
 - A link reader finds the link of a sign-in in the output, after it removes the escape sequences of the terminal. Claude Code prints a link with no code. Codex prints a link and a code that the person types on the page of the link. The reader gets no token, because the CLI keeps the sign-in in its own config folder.
@@ -68,6 +71,8 @@ A driver starts an agent of one kind for one session. The harness, the Claude Co
 | Change how a CLI lists its models       | `pkg/agent/<cli>/models.go`  |
 | Change the driver status of a CLI       | `pkg/agent/<cli>/check.go`   |
 | Change the sign-in of a CLI             | `pkg/agent/<cli>/login.go`   |
+| Change how a CLI lists its skills       | `pkg/agent/<cli>/skills.go`  |
+| Change the merge or the cache of a skill list | `pkg/agent/internal/cliagent/skills.go` |
 | Add a case that each CLI driver passes  | `pkg/agent/internal/drivertest/drivertest.go` |
 | Change the folder of the definitions of a CLI | `pkg/agent/internal/defsdir/defsdir.go` |
 

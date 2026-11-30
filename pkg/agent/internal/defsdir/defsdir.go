@@ -118,24 +118,9 @@ var swept sync.Map
 // Write fails on two agent names or two skill names that differ only in
 // case, because they are one file on a disk that ignores case.
 func Write(set def.Set, enc Encoder) (string, error) {
-	if len(set.Skills) == 0 && len(set.Agents) == 0 {
-		return "", nil
-	}
-	if err := checkCase(set); err != nil {
+	name, files, err := prepare(set, enc)
+	if err != nil || name == "" {
 		return "", err
-	}
-	name := enc.Name()
-	if err := CheckName(name); err != nil {
-		return "", fmt.Errorf("defsdir: the encoder: %w", err)
-	}
-	files, err := encode(set, enc)
-	if err != nil {
-		return "", fmt.Errorf("defsdir: %w", err)
-	}
-	for path := range files {
-		if !filepath.IsLocal(filepath.FromSlash(path)) {
-			return "", fmt.Errorf("defsdir: the path %q is not a local path", path)
-		}
 	}
 
 	root := filepath.Join(os.TempDir(), rootName())
@@ -145,7 +130,7 @@ func Write(set def.Set, enc Encoder) (string, error) {
 	if _, err := checkFolder(root); err != nil {
 		return "", err
 	}
-	dir := filepath.Join(root, name+"-"+hash(name, files))
+	dir := filepath.Join(root, name)
 	if err := ensure(dir, files); err != nil {
 		if _, ok := errors.AsType[*UnsafeFolderError](err); ok {
 			return "", err
@@ -156,6 +141,41 @@ func Write(set def.Set, enc Encoder) (string, error) {
 		sweep(root, time.Now().Add(-unusedAfter))
 	}
 	return dir, nil
+}
+
+// Name returns the name of the folder that [Write] gives for set and
+// enc: the name of enc and the hash of the files. A set with no skill
+// and no agent gives "". Name reads the support files of the skills,
+// and does not read or write the folder, so a caller can use the name
+// as a key before it writes the folder.
+func Name(set def.Set, enc Encoder) (string, error) {
+	name, _, err := prepare(set, enc)
+	return name, err
+}
+
+// prepare checks set and enc, and returns the name of the folder and
+// its files. A set with no skill and no agent gives "" and no files.
+func prepare(set def.Set, enc Encoder) (string, map[string]File, error) {
+	if len(set.Skills) == 0 && len(set.Agents) == 0 {
+		return "", nil, nil
+	}
+	if err := checkCase(set); err != nil {
+		return "", nil, err
+	}
+	cli := enc.Name()
+	if err := CheckName(cli); err != nil {
+		return "", nil, fmt.Errorf("defsdir: the encoder: %w", err)
+	}
+	files, err := encode(set, enc)
+	if err != nil {
+		return "", nil, fmt.Errorf("defsdir: %w", err)
+	}
+	for path := range files {
+		if !filepath.IsLocal(filepath.FromSlash(path)) {
+			return "", nil, fmt.Errorf("defsdir: the path %q is not a local path", path)
+		}
+	}
+	return cli + "-" + hash(cli, files), files, nil
 }
 
 // encode returns the files of enc for set, with the skills under

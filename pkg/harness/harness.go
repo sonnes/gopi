@@ -9,6 +9,7 @@ import (
 
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/catalog"
+	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/mcp"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/sandbox"
@@ -214,6 +215,24 @@ func (h *Harness) Start(ctx context.Context, c agent.Config) (agent.Runner, erro
 		return nil, err
 	}
 	return a, nil
+}
+
+// Skills implements [agent.SkillLister]. It resolves c as [Harness.Start]
+// does and returns the skills of the plan: the Defs of c, then the
+// skills of the folders of DefsDirs in the repository of Dir. A user can
+// call each of them with a slash, also a skill that the model cannot
+// call. A name of Agent or Skills that the definitions do not have
+// fails, as it fails Start.
+func (h *Harness) Skills(ctx context.Context, c agent.Config) ([]agent.Skill, error) {
+	call, err := h.call(c)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := resolve.Agent(ctx, call.cfg, planRuntime{cat: h.cat})
+	if err != nil {
+		return nil, fmt.Errorf("harness: %w", err)
+	}
+	return resolve.Skills(plan.Set), nil
 }
 
 // start is [Harness.Start] after the call has its config. from gives

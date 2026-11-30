@@ -2,9 +2,13 @@ package cliagent_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -169,4 +173,145 @@ func TestConfigsLoadOnceForTheFirstStart(t *testing.T) {
 	_, err = cfgs.Get(t.Context(), true)
 	require.NoError(t, err)
 	assert.Equal(t, 2, loads, "each later start loads again")
+}
+
+func TestMergeSkills(t *testing.T) {
+	set := def.Set{Skills: []def.Skill{
+		{Name: "lint", Description: "Lint.", Scope: def.RepoScope},
+		{Name: "deploy", Description: "Deploy.", Scope: "team", DisableModelInvocation: true},
+	}}
+	cli := []agent.Skill{
+		{Name: "lint", Description: "The CLI lint.", Scope: "repo"},
+		{Name: "review", Description: "Review."},
+		{Name: "review", Description: "Another review."},
+	}
+
+	got := cliagent.MergeSkills(set, cli, agent.ScopeClaude)
+
+	assert.Equal(t, []agent.Skill{
+		{Name: "lint", Description: "Lint.", Scope: def.RepoScope},
+		{Name: "deploy", Description: "Deploy.", Scope: "team", UserOnly: true},
+		{Name: "review", Description: "Review.", Scope: agent.ScopeClaude},
+	}, got)
+}
+
+// lister returns a list function that gives skills and counts its
+// calls in calls.
+func lister(calls *int, skills ...agent.Skill) func() ([]agent.Skill, error) {
+	return func() ([]agent.Skill, error) {
+		*calls++
+		return skills, nil
+	}
+}
+
+func TestSkillCache(t *testing.T) {
+	var c cliagent.SkillCache
+	calls := 0
+	key := cliagent.NewSkillKey("/work", "claude-1", nil)
+
+	first, err := c.Get(t.Context(), key, lister(&calls, agent.Skill{Name: "lint"}))
+	require.NoError(t, err)
+	second, err := c.Get(t.Context(), key, lister(&calls, agent.Skill{Name: "other"}))
+	require.NoError(t, err)
+
+	assert.Equal(t, []agent.Skill{{Name: "lint"}}, first)
+	assert.Equal(t, first, second, "a second call in the TTL gets the kept list")
+	assert.Equal(t, 1, calls)
+}
+
+func TestSkillCache_KeysDiffer(t *testing.T) {
+	var c cliagent.SkillCache
+	calls := 0
+	keys := []cliagent.SkillKey{
+		cliagent.NewSkillKey("/work", "claude-1", nil),
+		cliagent.NewSkillKey("/work", "claude-2", nil),
+		cliagent.NewSkillKey("/other", "claude-1", nil),
+		cliagent.NewSkillKey("/work", "claude-1", []string{"/extra"}),
+		cliagent.NewSkillKey("/work", "claude-1", []string{"/extra", "/more"}),
+	}
+
+	for _, key := range keys {
+		_, err := c.Get(t.Context(), key, lister(&calls))
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, len(keys), calls, "another folder, set, or add-dir list has another key")
+}
+
+func TestSkillCache_KeepsNoError(t *testing.T) {
+	var c cliagent.SkillCache
+	key := cliagent.NewSkillKey("/work", "claude-1", nil)
+	_, err := c.Get(t.Context(), key, func() ([]agent.Skill, error) {
+		return nil, errors.New("no CLI")
+	})
+	require.Error(t, err)
+
+	calls := 0
+	_, err = c.Get(t.Context(), key, lister(&calls))
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, calls, "a failed list is not kept")
+}
+
+func TestSkillCache_TwoCallsListOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var c cliagent.SkillCache
+		key := cliagent.NewSkillKey("/work", "claude-1", nil)
+		release := make(chan struct{})
+		calls := 0
+		slow := func() ([]agent.Skill, error) {
+			calls++
+			<-release
+			return []agent.Skill{{Name: "lint"}}, nil
+		}
+
+		var got [2][]agent.Skill
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			got[0], _ = c.Get(t.Context(), key, slow)
+		})
+		synctest.Wait()
+		wg.Go(func() {
+			got[1], _ = c.Get(t.Context(), key, slow)
+		})
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+
+		assert.Equal(t, 1, calls, "the second call waits for the list in progress")
+		assert.Equal(t, got[0], got[1])
+	})
+}
+
+func TestSkillCache_ANilCacheListsEachTime(t *testing.T) {
+	var c *cliagent.SkillCache
+	key := cliagent.NewSkillKey("/work", "claude-1", nil)
+	calls := 0
+	c.Put(key, []agent.Skill{{Name: "lint"}})
+
+	_, err := c.Get(t.Context(), key, lister(&calls))
+	require.NoError(t, err)
+	_, err = c.Get(t.Context(), key, lister(&calls))
+	require.NoError(t, err)
+
+	assert.Equal(t, 2, calls)
+}
+
+func TestSkillCacheExpires(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var c cliagent.SkillCache
+		key := cliagent.NewSkillKey("/work", "claude-1", nil)
+		c.Put(key, []agent.Skill{{Name: "lint"}})
+		calls := 0
+
+		time.Sleep(cliagent.SkillTTL - time.Second)
+		_, err := c.Get(t.Context(), key, lister(&calls))
+		require.NoError(t, err)
+		assert.Equal(t, 0, calls)
+
+		time.Sleep(2 * time.Second)
+		_, err = c.Get(t.Context(), key, lister(&calls))
+		require.NoError(t, err)
+		assert.Equal(t, 1, calls)
+	})
 }

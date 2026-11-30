@@ -87,6 +87,9 @@ type config struct {
 	// enc.
 	set def.Set
 	enc encoder
+	// skills keeps the skill list of each folder and set. It is nil for
+	// an agent that no [Driver] made.
+	skills *cliagent.SkillCache
 }
 
 // Option sets how an agent starts the CLI. [New], [Durable], and
@@ -269,7 +272,8 @@ func (a *Agent) run(
 		return e.Finish(ctx, ai.Usage{}, err)
 	}
 	t := a.newTurn(c, e, cfg, threadID)
-	usage, err := t.run(ctx, userInputs(cliagent.Input(entries), c.skills))
+	input := cliagent.Input(entries)
+	usage, err := t.run(ctx, userInputs(input, c.sessionSkills(ctx, input, cfg.skills)))
 	// Codex does not start a turn when a child ends after the turn of
 	// the run completed, so the run gives the model the result itself.
 	// A report turn can start more children, so the run repeats until
@@ -283,7 +287,7 @@ func (a *Agent) run(
 		if err = e.Input(ctx, []session.Entry{entry}); err != nil {
 			break
 		}
-		usage, err = t.run(ctx, userInputs(cliagent.Input([]session.Entry{entry}), def.Set{}))
+		usage, err = t.run(ctx, userInputs(cliagent.Input([]session.Entry{entry}), nil))
 	}
 	// A run that ends with a child that runs, such as a turn that failed,
 	// stops the child on the server. The server can still send its
@@ -360,6 +364,10 @@ func (a *Agent) connect(ctx context.Context, cfg config) (*conn, string, error) 
 		a.drop(c)
 	}
 
+	key, err := skillKey(cfg)
+	if err != nil {
+		return nil, "", fmt.Errorf("codex: %w", err)
+	}
 	skillRoot, roles, err := writeDefs(cfg)
 	if err != nil {
 		return nil, "", fmt.Errorf("codex: %w", err)
@@ -370,7 +378,8 @@ func (a *Agent) connect(ctx context.Context, cfg config) (*conn, string, error) 
 		return nil, "", fmt.Errorf("codex: start %s: %w", cmd.Path, err)
 	}
 	c = dial(p, cfg.Approve, cfg.Dir)
-	c.skills = cfg.set
+	c.set = cfg.set
+	c.skillKey = key
 	res, err := c.handshake(ctx, a.threadParams(cfg, threadID, roles), skillRoot)
 	if err != nil {
 		c.kill()
@@ -402,7 +411,7 @@ const skillMention = "$"
 // skill of skills, as [def.Set.Slash] reads it, its "/" and the name
 // become "$" and the name that Codex knows. Codex loads a skill from a
 // mention, and it reads "/" as text.
-func userInputs(input []ai.Content, skills def.Set) []userInput {
+func userInputs(input []ai.Content, skills []agent.Skill) []userInput {
 	out := make([]userInput, 0, len(input))
 	first := true
 	for _, c := range input {
@@ -422,8 +431,8 @@ func userInputs(input []ai.Content, skills def.Set) []userInput {
 
 // mentionSkill returns t with its call of a skill of skills as a
 // mention. Otherwise it returns t.
-func mentionSkill(t ai.Text, skills def.Set) ai.Text {
-	name, rest, ok := skills.Slash(t.Text)
+func mentionSkill(t ai.Text, skills []agent.Skill) ai.Text {
+	name, rest, ok := cliagent.Slash(skills, t.Text)
 	if !ok {
 		return t
 	}

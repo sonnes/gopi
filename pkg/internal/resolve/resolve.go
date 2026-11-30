@@ -107,12 +107,34 @@ type SubagentRuntime interface {
 	CanRun(model string) bool
 }
 
-// Agent loads [def.ForDir] of cfg.Defs, cfg.Dir, and cfg.DefsDirs once, and applies
-// the agent file that cfg.Agent names. A config with no Agent gets only
+// Source returns the definitions of an agent of cfg: [def.ForDir] of
+// cfg.Defs, cfg.Dir, and cfg.DefsDirs. [Agent] loads it, and a list of
+// the skills of a driver reads it, so the two cannot differ.
+func Source(cfg agent.Config) def.Source {
+	return def.ForDir(cfg.Defs, cfg.Dir, cfg.DefsDirs...)
+}
+
+// Skills returns the skills of set as [agent.Skill] values, in the
+// order of set.
+func Skills(set def.Set) []agent.Skill {
+	out := make([]agent.Skill, 0, len(set.Skills))
+	for _, s := range set.Skills {
+		out = append(out, agent.Skill{
+			Name:        s.Name,
+			Description: s.Description,
+			Scope:       s.Scope,
+			UserOnly:    s.DisableModelInvocation,
+		})
+	}
+	return out
+}
+
+// Agent loads [Source] of cfg once, and applies the agent file that
+// cfg.Agent names. A config with no Agent gets only
 // its preloaded skills and the skill rules. Agent does not change the
 // model: the caller picked the driver with it.
 func Agent(ctx context.Context, cfg agent.Config, rt Runtime) (Plan, error) {
-	set, err := load(ctx, def.ForDir(cfg.Defs, cfg.Dir, cfg.DefsDirs...))
+	set, err := load(ctx, Source(cfg))
 	if err != nil {
 		return Plan{}, err
 	}
@@ -166,8 +188,8 @@ func Subagent(p Plan, name string, rt SubagentRuntime) (Plan, error) {
 
 	out := parent
 	out.Agent = name
-	if !file.InheritsModel() && rt.CanRun(file.Model) {
-		out.Spec = file.Model
+	if model, ok := file.OwnModel(); ok && rt.CanRun(model) {
+		out.Spec = model
 		out.Model = ai.Model{}
 	}
 	effort, err := fileEffort(file)
@@ -430,7 +452,9 @@ func load(ctx context.Context, src def.Source) (def.Set, error) {
 	return set, nil
 }
 
-// joined returns a new list with a, then b. Two empty lists give nil.
+// joined returns a new list with a, then b. If both are empty, it
+// returns a copy of a, so a nil a gives nil and an empty a gives an
+// empty list.
 func joined(a, b []string) []string {
 	if len(a) == 0 && len(b) == 0 {
 		return slices.Clone(a)

@@ -13,7 +13,6 @@ import (
 	"github.com/sonnes/gopi/pkg/agent/internal/cliproc"
 	"github.com/sonnes/gopi/pkg/agent/internal/tail"
 	"github.com/sonnes/gopi/pkg/ai"
-	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/tool"
 )
@@ -40,8 +39,9 @@ type process struct {
 	state func() agent.State
 	// stops keeps the error of a hook that stopped the CLI in this run.
 	stops *clihook.StopErr
-	// skills are the skills that the CLI of the process got.
-	skills def.Set
+	// skills are the skills that a user of the CLI of the process can
+	// call: the gopi set and the commands of the CLI.
+	skills []agent.Skill
 	// models is the modelUsage of the last result line of the run before.
 	models map[string]wireModelUsage
 }

@@ -176,6 +176,45 @@ type Loginer interface {
 	Login(ctx context.Context) *exec.Cmd
 }
 
+// SkillLister is a [Driver] that lists the skills that a session of a
+// config can call. The harness, Claude Code, and Codex drivers implement
+// it. A caller asks with a type assertion, as for [Checker]. Each driver
+// gives the list from the source that its sessions load, so the list
+// agrees with what a session can call.
+type SkillLister interface {
+	// Skills returns the skills that a session of cfg can call. cfg
+	// needs no SessionID. A driver of a CLI can start its CLI for the
+	// list. The start sends no prompt, so it makes no model call.
+	Skills(ctx context.Context, cfg Config) ([]Skill, error)
+}
+
+// Skill is one skill of a [SkillLister].
+type Skill struct {
+	// Name is what a user types after "/" to call the skill.
+	Name string
+	// Description tells when to use the skill. It is empty if the
+	// source has none.
+	Description string
+	// Scope is the [def.Skill.Scope] of a skill of the definitions. A
+	// skill that only the CLI knows has the scope of the CLI, such as
+	// [ScopeClaude] or [ScopeCodex].
+	Scope string
+	// UserOnly reports that only a user can call the skill, and the
+	// model cannot. The frontmatter key is "disable-model-invocation".
+	UserOnly bool
+	// Builtin reports that the runtime ships the item, as a command or
+	// as a skill. The Claude Code driver sets it from the "builtin"
+	// field of the initialize response. The harness and the Codex
+	// driver leave it false.
+	Builtin bool
+}
+
+// The scopes of a [Skill] that only a CLI knows.
+const (
+	ScopeClaude = "claude"
+	ScopeCodex  = "codex"
+)
+
 // Link is the link that a sign-in prints for the person to open. Code
 // is the code that the person types on the page of the link. It is
 // empty if the sign-in has no code.

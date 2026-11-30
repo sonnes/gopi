@@ -13,7 +13,6 @@ import (
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/agent/internal/cliagent"
 	"github.com/sonnes/gopi/pkg/ai"
-	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
 )
@@ -256,12 +255,11 @@ var (
 	pdfType    = "application/pdf"
 )
 
-// skillLast returns input with its first text block last, and with the
-// name that the CLI knows, if that text calls a skill of skills, as
-// [def.Set.Slash] reads it. The CLI loads a skill only from "/" and the
+// skillLast returns input with its first text block last, if that text
+// calls a skill of skills, as [def.Set.Slash] reads it. The CLI loads a skill only from "/" and the
 // name at the start of the last text block of a user line, so a call
 // with files after its text must move. Otherwise it returns input.
-func skillLast(input []ai.Content, skills def.Set) []ai.Content {
+func skillLast(input []ai.Content, skills []agent.Skill) []ai.Content {
 	at := slices.IndexFunc(input, func(c ai.Content) bool {
 		_, ok := c.(ai.Text)
 		return ok
@@ -270,11 +268,9 @@ func skillLast(input []ai.Content, skills def.Set) []ai.Content {
 		return input
 	}
 	text := input[at].(ai.Text)
-	name, rest, ok := skills.Slash(text.Text)
-	if !ok {
+	if _, _, ok := cliagent.Slash(skills, text.Text); !ok {
 		return input
 	}
-	text.Text = "/" + name + rest
 	out := slices.Concat(input[:at], input[at+1:])
 	return append(out, text)
 }

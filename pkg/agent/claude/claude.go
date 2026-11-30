@@ -85,6 +85,9 @@ type config struct {
 	// enc.
 	set def.Set
 	enc encoder
+	// skills keeps the skill list of each start of the CLI. It is nil
+	// for an agent that no [Driver] made.
+	skills *cliagent.SkillCache
 }
 
 // Option sets how an agent starts the CLI. [New], [Durable], and
@@ -281,7 +284,11 @@ func (a *Agent) ensure(ctx context.Context, cfg config) (*process, error) {
 		return proc, nil
 	}
 
-	cmd, fresh, skills, err := a.command(cfg)
+	key, err := skillKey(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("claude: %w", err)
+	}
+	cmd, fresh, err := a.command(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -289,12 +296,12 @@ func (a *Agent) ensure(ctx context.Context, cfg config) (*process, error) {
 	if err != nil {
 		return nil, err
 	}
-	proc.skills = skills
 	if proc.models, err = a.usageBase(); err != nil {
 		proc.terminate()
 		return nil, err
 	}
-	if _, err := proc.initialize(ctx); err != nil {
+	body, err := proc.initialize(ctx)
+	if err != nil {
 		proc.terminate()
 		switch {
 		case errors.Is(err, agent.ErrNoConversation):
@@ -310,6 +317,11 @@ func (a *Agent) ensure(ctx context.Context, cfg config) (*process, error) {
 		}
 		return nil, err
 	}
+	if proc.skills, err = cliSkills(body, cfg.set); err != nil {
+		proc.terminate()
+		return nil, fmt.Errorf("claude: read the commands of the CLI: %w", err)
+	}
+	cfg.skills.Put(key, proc.skills)
 
 	a.mu.Lock()
 	a.proc = proc
@@ -396,28 +408,18 @@ func mcpConfig(servers []agent.MCPServer) (string, error) {
 	return string(data), nil
 }
 
-// command returns the command that starts the CLI of cfg, and the
-// skills that the CLI gets. If the log has the session of a CLI, the
-// command resumes it. Otherwise a saved agent gives the CLI the session
-// ID of [cliSessionID], and fresh is that ID.
-func (a *Agent) command(cfg config) (cmd *exec.Cmd, fresh string, skills def.Set, err error) {
-	args, err := cliArgs(cfg, sections.Text(a.core.Log().Messages()))
+// command returns the command that starts the CLI of cfg. If the log
+// has the session of a CLI, the command resumes it. Otherwise a saved
+// agent gives the CLI the session ID of [cliSessionID], and fresh is
+// that ID.
+func (a *Agent) command(cfg config) (cmd *exec.Cmd, fresh string, err error) {
+	args, err := startArgs(cfg, sections.Text(a.core.Log().Messages()))
 	if err != nil {
-		return nil, "", def.Set{}, err
-	}
-	folder, err := defsdir.Write(cfg.set, cfg.enc)
-	if err != nil {
-		return nil, "", def.Set{}, fmt.Errorf("claude: %w", err)
-	}
-	if folder != "" {
-		args = append(args, "--add-dir", folder)
-	}
-	for _, dir := range cfg.AddDirs {
-		args = append(args, "--add-dir", dir)
+		return nil, "", err
 	}
 	id, err := conversation.Get(a.core.Log())
 	if err != nil {
-		return nil, "", def.Set{}, err
+		return nil, "", err
 	}
 	switch {
 	case id != "":
@@ -426,7 +428,29 @@ func (a *Agent) command(cfg config) (cmd *exec.Cmd, fresh string, skills def.Set
 		fresh = cliSessionID(a.core.SessionID())
 		args = append(args, "--session-id="+fresh)
 	}
-	return cliCommand(cfg, args), fresh, cfg.set, nil
+	return cliCommand(cfg, args), fresh, nil
+}
+
+// startArgs returns the arguments of a start of the CLI of cfg with no
+// session. system is the appended system prompt. It writes the set of
+// cfg to the folder of its definitions, which the CLI gets with
+// --add-dir, before the AddDirs of cfg.
+func startArgs(cfg config, system string) ([]string, error) {
+	args, err := cliArgs(cfg, system)
+	if err != nil {
+		return nil, err
+	}
+	folder, err := defsdir.Write(cfg.set, cfg.enc)
+	if err != nil {
+		return nil, fmt.Errorf("claude: %w", err)
+	}
+	if folder != "" {
+		args = append(args, "--add-dir", folder)
+	}
+	for _, dir := range cfg.AddDirs {
+		args = append(args, "--add-dir", dir)
+	}
+	return args, nil
 }
 
 // usageBase returns the modelUsage that a CLI that resumes the stored

@@ -1,0 +1,10 @@
+stdiorr trace v1
+# Hand-written. Codex lists the gopi skill lint, the skill review that
+# only Codex knows, and a disabled skill.
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"gopi","title":"gopi","version":"0.0.0"},"capabilities":null}}
+< {"id":1,"result":{"userAgent":"gopi/0.163.0","codexHome":"/home/me/.codex","platformFamily":"unix","platformOs":"macos"}}
+> {"method":"initialized"}
+> {"id":2,"method":"skills/extraRoots/set","params":{"extraRoots":["<root>"]}}
+< {"id":2,"result":{}}
+> {"id":3,"method":"skills/list","params":{"cwds":["/work"]}}
+< {"id":3,"result":{"data":[{"cwd":"/work","errors":[],"skills":[{"name":"lint","description":"The Codex lint.","enabled":true,"path":"<root>/lint/SKILL.md","scope":"user"},{"name":"review","description":"Review a diff.","enabled":true,"path":"/work/.agents/skills/review/SKILL.md","scope":"repo"},{"name":"off","description":"Off.","enabled":false,"path":"/home/me/.codex/skills/off/SKILL.md","scope":"user"}]}]}}
