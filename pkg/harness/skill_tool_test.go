@@ -55,6 +55,38 @@ func TestSkillToolSchemaListsTheSkills(t *testing.T) {
 	assert.Equal(t, []string{"name"}, info.InputSchema.Required)
 }
 
+func TestAllowSkillsLimitsTheSkillsOfTheAssembly(t *testing.T) {
+	tests := []struct {
+		name  string
+		allow []string
+		want  []any
+	}{
+		{name: "no limit", allow: nil, want: []any{"deploy", "review"}},
+		{name: "a limit", allow: []string{"review", "nope"}, want: []any{"review"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := skillConfig(t, deploy, review)
+			c.AllowSkills = tt.allow
+
+			asm := assemblyOf(t, with(base(&script{}), skillTool), c)
+
+			require.Len(t, asm.Tools, 1)
+			assert.Equal(t, tt.want, asm.Tools[0].InputSchema.Properties["name"].Enum)
+		})
+	}
+}
+
+func TestAnEmptyLimitGivesNoSkillTool(t *testing.T) {
+	c := skillConfig(t, deploy, review)
+	c.AllowSkills = []string{}
+
+	asm := assemblyOf(t, with(base(&script{}), skillTool), c)
+
+	assert.Empty(t, asm.Tools)
+	assert.Empty(t, asm.Skills)
+}
+
 func TestAnAssemblyWithNoSkillsHasNoSkillTool(t *testing.T) {
 	asm := assemblyOf(t, with(base(&script{}), skillTool), config(t))
 

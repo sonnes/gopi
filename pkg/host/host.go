@@ -266,6 +266,14 @@ type Config struct {
 	// Skills names the skills to preload. A name that the definitions
 	// do not have fails the start of the agent, as for Agent.
 	Skills []string `json:"skills,omitempty"`
+	// AllowSkills limits the session to the named skills of the
+	// definitions, as [agent.Config.AllowSkills] says. The agent and
+	// [Host.Skills] see no other skill of the definitions, and a preload
+	// of a removed skill does not happen. A name of no skill does
+	// nothing. If AllowSkills is nil, the session keeps each skill. An
+	// empty list that is not nil keeps no skill. The driver of a CLI
+	// keeps the skills of the folders that the CLI reads on its own.
+	AllowSkills []string `json:"allow_skills"`
 	// ToolNames names the tools of the host that the agent can call, as
 	// the tools key of an agent file does. A name can be a gopi name or a
 	// Claude Code name, such as "Glob". If ToolNames is nil, the agent
@@ -389,6 +397,7 @@ func (h *Host) agentConfig(config Config) (agent.Driver, agent.Config, error) {
 		Defs:           h.defs,
 		DefsDirs:       config.DefsDirs,
 		Skills:         config.Skills,
+		AllowSkills:    config.AllowSkills,
 		ToolNames:      config.ToolNames,
 		Deny:           config.Deny,
 		MCP:            config.MCP,

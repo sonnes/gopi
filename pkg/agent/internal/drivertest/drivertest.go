@@ -54,6 +54,7 @@ type Suite struct {
 func Run(t *testing.T, s Suite) {
 	t.Run("Rejects", s.rejects)
 	t.Run("Defs", s.defs)
+	t.Run("AllowSkills", s.allowSkills)
 	t.Run("Preload", s.preload)
 	t.Run("Project", s.project)
 }
@@ -194,6 +195,60 @@ func (s Suite) defs(t *testing.T) {
 			assert.FileExists(t, file, "a session does not remove a shared file")
 		})
 	}
+}
+
+// allowSkills checks that the CLI gets only the skills of AllowSkills,
+// and each skill with no limit.
+func (s Suite) allowSkills(t *testing.T) {
+	set := def.Set{Skills: []def.Skill{
+		{Name: "deploy", Description: "D.", Body: "Do it."},
+		{Name: "lint", Description: "L.", Body: "Lint it."},
+	}}
+	tests := []struct {
+		name       string
+		allow      []string
+		wantDeploy bool
+		wantLint   bool
+	}{
+		{name: "no limit", allow: nil, wantDeploy: true, wantLint: true},
+		{name: "a limit", allow: []string{"lint", "nope"}, wantLint: true},
+		{name: "an empty limit", allow: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			UseTemp(t)
+			r, err := s.Driver.Start(context.Background(), agent.Config{
+				Dir:         t.TempDir(),
+				SessionID:   sessionID,
+				Store:       session.NewMemoryStore(),
+				Tools:       s.Tools,
+				Defs:        set,
+				AllowSkills: tt.allow,
+			})
+			require.NoError(t, err)
+			defer func() { _ = r.Close() }()
+
+			// SkillFile can start the CLI, so the case calls it one time,
+			// and finds deploy in the folder of the skills of lint.
+			lint := s.SkillFile(t, r, "lint")
+			deploy := ""
+			if lint != "" {
+				skills := filepath.Dir(filepath.Dir(lint))
+				deploy = filepath.Join(skills, "deploy", def.SkillFile)
+			}
+			assert.Equal(t, tt.wantLint, exists(lint), "lint")
+			assert.Equal(t, tt.wantDeploy, exists(deploy), "deploy")
+		})
+	}
+}
+
+// exists reports whether path names a file. An empty path gives false.
+func exists(path string) bool {
+	if path == "" {
+		return false
+	}
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // preload checks that the prompt of the agent file and the body of a

@@ -90,6 +90,15 @@ type Config struct {
 	// each skill to the prompt, after the prompt of the agent file. A
 	// name that the definitions do not have fails the start.
 	Skills []string
+	// AllowSkills limits the agent to the named skills of the
+	// definitions. The agent and its subagents see no other skill of
+	// the definitions: not in the list of skills, not in the skill
+	// rules, and not in the folder that a CLI reads. A preload of a
+	// skill that the limit removes does not happen. A name of no skill
+	// does nothing. If AllowSkills is nil, the agent keeps each skill.
+	// An empty list that is not nil keeps no skill. A CLI still keeps
+	// the skills of its own folders.
+	AllowSkills []string
 	// Effort is the thinking level of each model call. If it is empty,
 	// the driver keeps the default of the model.
 	Effort ai.ThinkingLevel

@@ -307,6 +307,74 @@ func TestASubagentPreloadsOnlyTheSkillsOfItsFile(t *testing.T) {
 	}, sectionsOf(t, child), "a subagent gets no sections of its parent")
 }
 
+func TestAllowSkillsLimitsTheSkills(t *testing.T) {
+	set := def.Set{
+		Agents: []def.Agent{
+			{Name: "a", Prompt: "You deploy.", Skills: []string{"lint", "deploy"}},
+			{Name: "sub", Prompt: "You lint.", Skills: []string{"lint", "deploy"}},
+		},
+		Skills: []def.Skill{
+			{Name: "lint", Body: "Run the linter."},
+			{Name: "deploy", Body: "Ship it."},
+		},
+	}
+	tests := []struct {
+		name       string
+		allow      []string
+		wantSkills []string
+		wantLoaded []string
+	}{
+		{
+			name:       "no limit keeps each skill",
+			allow:      nil,
+			wantSkills: []string{"lint", "deploy"},
+			wantLoaded: []string{"lint", "deploy"},
+		},
+		{
+			name:       "a limit keeps the named skills",
+			allow:      []string{"deploy", "nope"},
+			wantSkills: []string{"deploy"},
+			wantLoaded: []string{"deploy"},
+		},
+		{
+			name:       "an empty limit keeps no skill",
+			allow:      []string{},
+			wantSkills: []string{},
+			wantLoaded: []string{},
+		},
+	}
+	names := func(skills []def.Skill) []string {
+		out := []string{}
+		for _, s := range skills {
+			out = append(out, s.Name)
+		}
+		return out
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := agent.Config{
+				Agent:       "a",
+				Skills:      []string{"lint"},
+				AllowSkills: tt.allow,
+			}
+			p := planOf(t, cfg, set, withSkills)
+			assert.Equal(t, tt.wantLoaded, names(p.Set.Skills))
+			assert.Equal(t, tt.wantSkills, p.Config.Skills, "a preload of a removed skill goes")
+
+			child, err := resolve.Subagent(p, "sub", withSkills)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantLoaded, names(child.Set.Skills), "a subagent keeps the limit")
+			assert.Equal(t, tt.wantSkills, child.Config.Skills)
+		})
+	}
+}
+
+func TestAnEmptyLimitGivesNoSkillRules(t *testing.T) {
+	set := def.Set{Skills: []def.Skill{{Name: "deploy", Body: "Ship it."}}}
+	p := planOf(t, agent.Config{AllowSkills: []string{}}, set, withSkills)
+	assert.Empty(t, sectionsOf(t, p))
+}
+
 func TestTheSkillRules(t *testing.T) {
 	callable := def.Skill{Name: "deploy", Body: "Ship it."}
 	userOnly := def.Skill{Name: "deploy", Body: "Ship it.", DisableModelInvocation: true}

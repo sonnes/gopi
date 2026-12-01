@@ -5,6 +5,7 @@ package: pkg/internal/resolve
 read_when:
   - An agent file sets a field that the agent does not get
   - A preloaded skill does not reach the prompt
+  - A session sees a skill outside its skill limit
   - A subagent runs on a model, a mode, or tools that you do not expect
 ---
 
@@ -37,6 +38,7 @@ flowchart LR
 - A subagent gets the model of its file only if the runtime can run it. Agent files from other tools name models such as `sonnet`, so such a file runs on the model of the parent.
 - An unknown effort or skill name in a file is an error for a main agent and a subagent, so a typo does not change the behavior with no message.
 - A skill name that the config and the file both give preloads one time. The first name stays.
+- `AllowSkills` of the config removes each other skill from the set of the plan, and each preload of a removed skill. Each driver and each subagent reads only that set, so the limit holds for the skill list, the skill rules, and the CLI folder. The cost: a CLI still gives the skills of its own folders, such as `~/.claude/skills` and `.claude/skills` of the Dir.
 - The driver does not take the model of the file for a main agent, because the model picks the driver before the start. `cmd/gopi` reads the model of the file to pick the model.
 
 ## Map

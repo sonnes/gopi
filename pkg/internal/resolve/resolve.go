@@ -23,6 +23,9 @@
 //   - The skills of the file go after the skills of the config, and the
 //     first of each name stays. A skill name that the definitions do
 //     not have is an error.
+//   - AllowSkills of the config removes each other skill from the set
+//     of the plan, and each preload of a removed skill. A subagent
+//     keeps the limit of its parent.
 //   - An entry of DisallowedTools with no content removes the tool. An
 //     entry with content is a Deny rule.
 //   - A subagent runs the model of its file only if the runtime can run
@@ -138,6 +141,7 @@ func Agent(ctx context.Context, cfg agent.Config, rt Runtime) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	set.Skills = allowedSkills(set.Skills, cfg.AllowSkills)
 	file := def.Agent{}
 	if cfg.Agent != "" {
 		a, ok := set.Agent(cfg.Agent)
@@ -161,7 +165,7 @@ func Agent(ctx context.Context, cfg agent.Config, rt Runtime) (Plan, error) {
 		return Plan{}, err
 	}
 	out.Deny = joined(cfg.Deny, file.DisallowedTools)
-	out.Skills = firstOfEach(joined(cfg.Skills, file.Skills))
+	out.Skills = allowedNames(firstOfEach(joined(cfg.Skills, file.Skills)), cfg.AllowSkills)
 	return newPlan(out, set, file, cfg.Sections, rt)
 }
 
@@ -176,7 +180,8 @@ func Agent(ctx context.Context, cfg agent.Config, rt Runtime) (Plan, error) {
 //   - The mode of its file, if it is stricter.
 //   - Its DisallowedTools after the Deny rules of the parent.
 //   - The skills of its file only, the first of each name, and the
-//     sections of its file only.
+//     sections of its file only. The AllowSkills of the parent removes
+//     a preload of a skill outside the limit.
 //   - No agents, so a subagent cannot start a subagent.
 func Subagent(p Plan, name string, rt SubagentRuntime) (Plan, error) {
 	set := p.Set
@@ -203,7 +208,7 @@ func Subagent(p Plan, name string, rt SubagentRuntime) (Plan, error) {
 		return Plan{}, err
 	}
 	out.Deny = joined(parent.Deny, file.DisallowedTools)
-	out.Skills = firstOfEach(file.Skills)
+	out.Skills = allowedNames(firstOfEach(file.Skills), parent.AllowSkills)
 	set.Agents = nil
 	return newPlan(out, set, file, nil, rt)
 }
@@ -396,6 +401,36 @@ func stricter(mode permission.Mode, file def.Agent) permission.Mode {
 		return mode
 	}
 	return permission.Stricter(mode, m)
+}
+
+// allowedSkills returns the skills of skills that allow names. A nil
+// allow keeps each skill.
+func allowedSkills(skills []def.Skill, allow []string) []def.Skill {
+	if allow == nil {
+		return skills
+	}
+	out := []def.Skill{}
+	for _, s := range skills {
+		if slices.Contains(allow, s.Name) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// allowedNames returns the names of names that allow has. A nil allow
+// keeps each name, and a nil names gives nil.
+func allowedNames(names, allow []string) []string {
+	if allow == nil || names == nil {
+		return names
+	}
+	out := []string{}
+	for _, name := range names {
+		if slices.Contains(allow, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // firstOfEach returns names with the first of each name. Two sections

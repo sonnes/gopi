@@ -2,6 +2,7 @@ package host_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,6 +39,46 @@ func TestSkillsOfTheHarnessAreTheDefsAndTheRepo(t *testing.T) {
 		{Name: "deploy", Description: "Deploy.", Scope: "team"},
 		{Name: "lint", Description: "Lint the code.", Scope: def.RepoScope, UserOnly: true},
 	}, got)
+}
+
+func TestSkillsOfALimitedSessionAreTheAllowedSkills(t *testing.T) {
+	set := def.Set{Skills: []def.Skill{
+		{Name: "deploy", Description: "Deploy."},
+		{Name: "lint", Description: "Lint."},
+	}}
+	f := newFixture(t, host.Defs(set))
+	f.cat.DefaultDriver(harness.New(harness.Catalog(f.cat)))
+
+	got, err := f.h.Skills(context.Background(), host.Config{
+		Model:       "fake/m",
+		Dir:         t.TempDir(),
+		AllowSkills: []string{"lint"},
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, []agent.Skill{{Name: "lint", Description: "Lint."}}, got)
+}
+
+func TestTheStoreKeepsAnEmptySkillLimit(t *testing.T) {
+	tests := []struct {
+		name  string
+		allow []string
+	}{
+		{name: "no limit", allow: nil},
+		{name: "an empty limit", allow: []string{}},
+		{name: "a limit", allow: []string{"lint"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data, err := json.Marshal(host.Config{AllowSkills: tt.allow})
+			require.NoError(t, err)
+
+			var got host.Config
+			require.NoError(t, json.Unmarshal(data, &got))
+
+			assert.Equal(t, tt.allow, got.AllowSkills)
+		})
+	}
 }
 
 func TestSkillsOfAnUnknownAgentFail(t *testing.T) {
