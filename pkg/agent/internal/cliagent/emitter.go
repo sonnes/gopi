@@ -77,6 +77,14 @@ type Emitter struct {
 	// usage is the sum of the usage of each assistant message that the
 	// run ended, stored or not.
 	usage ai.Usage
+
+	// Ref is the [session.Entry.Ref] of each assistant message and tool
+	// result that the emitter stores next, also the interrupted results
+	// of [Emitter.Finish]. A driver sets it before [Emitter.End] and
+	// [Emitter.ToolEnd], and clears it when the point that it names
+	// ends, so a later entry does not get an old Ref. [Emitter.Input]
+	// stores its entries as they are.
+	Ref string
 }
 
 // toolCall is a tool call that has a start event and no end event.
@@ -212,6 +220,7 @@ func (e *Emitter) End(ctx context.Context, final ai.Message) error {
 
 	entry := session.NewEntry(final)
 	entry.ID = e.msgID
+	entry.Ref = e.Ref
 	if err := e.commit(ctx, entry, agent.EventMessageEnd{Message: final}); err != nil {
 		e.emit(emptyEnd(final.Usage))
 		return err
@@ -346,6 +355,7 @@ func (e *Emitter) finish(ctx context.Context, usage ai.Usage, byModel map[string
 // it to the open turn.
 func (e *Emitter) result(ctx context.Context, msg ai.Message) error {
 	entry := session.NewEntry(msg)
+	entry.Ref = e.Ref
 	err := e.commit(ctx, entry,
 		agent.EventMessageStart{Message: msg},
 		agent.EventMessageEnd{Message: msg},
