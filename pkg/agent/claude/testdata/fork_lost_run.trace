@@ -1,0 +1,6 @@
+stdiorr trace v1
+# The CLI starts, then reports at the result of the first run that it cannot find the message of the fork.
+> {"type":"control_request","request_id":"req_1","request":{"subtype":"initialize"}}
+< {"type":"control_response","response":{"subtype":"success","request_id":"req_1","response":{"commands":[],"models":[]}}}
+> {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Say hello"}]},"parent_tool_use_id":null,"session_id":""}
+< {"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"session_id":"b169ccbc-740a-5437-ae7b-ac2973e42de2","errors":["No message found with message.uuid of: line-x"],"usage":{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":0}}

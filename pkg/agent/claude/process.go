@@ -251,15 +251,20 @@ func (pr *process) initialize(ctx context.Context) (json.RawMessage, error) {
 	}
 }
 
-// lostSessionText starts the error of a CLI that cannot find the
-// session to resume.
-const lostSessionText = "No conversation found with session ID"
+// lostTexts start the errors of a CLI that cannot find the session to
+// resume, or the message of the session to fork at.
+var lostTexts = []string{
+	"No conversation found with session ID",
+	"No message found with message.uuid of",
+}
 
 // lostSession reports whether the result line l says that the CLI
-// cannot find the session to resume.
+// cannot find the session to resume, or the message to fork at.
 func lostSession(l *line) bool {
 	return slices.ContainsFunc(l.Errors, func(s string) bool {
-		return strings.HasPrefix(s, lostSessionText)
+		return slices.ContainsFunc(lostTexts, func(text string) bool {
+			return strings.HasPrefix(s, text)
+		})
 	})
 }
 

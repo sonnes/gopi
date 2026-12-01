@@ -1,0 +1,4 @@
+stdiorr trace v1
+# The CLI cannot find the message of the fork. It reports a result and exits before the initialize response.
+> {"type":"control_request","request_id":"req_1","request":{"subtype":"initialize"}}
+< {"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"session_id":"b169ccbc-740a-5437-ae7b-ac2973e42de2","errors":["No message found with message.uuid of: line-x"],"usage":{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":0}}

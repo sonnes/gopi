@@ -288,7 +288,7 @@ func (a *Agent) ensure(ctx context.Context, cfg config) (*process, error) {
 	if err != nil {
 		return nil, fmt.Errorf("claude: %w", err)
 	}
-	cmd, fresh, err := a.command(cfg)
+	cmd, fresh, forked, err := a.command(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -305,12 +305,12 @@ func (a *Agent) ensure(ctx context.Context, cfg config) (*process, error) {
 		proc.terminate()
 		switch {
 		case errors.Is(err, agent.ErrNoConversation):
-			err = errors.Join(err, conversation.Clear(ctx, a.core.Log()))
+			err = errors.Join(err, a.forget(ctx))
 		case fresh != "" && takenSession(err, fresh):
 			// An earlier CLI made the conversation and exited before the
 			// agent stored its ID. The agent stores the ID now, so the
 			// next start resumes the conversation.
-			if err := conversation.Save(ctx, a.core.Log(), fresh); err != nil {
+			if err := a.started(ctx, fresh, forked); err != nil {
 				return nil, err
 			}
 			return a.ensure(ctx, cfg)
@@ -327,6 +327,29 @@ func (a *Agent) ensure(ctx context.Context, cfg config) (*process, error) {
 	a.proc = proc
 	a.mu.Unlock()
 	return proc, nil
+}
+
+// started stores fresh as the session of the CLI, after the CLI said
+// that the session exists. If forked is true, it also clears the
+// pending fork, because the CLI made the fork.
+func (a *Agent) started(ctx context.Context, fresh string, forked bool) error {
+	if err := conversation.Save(ctx, a.core.Log(), fresh); err != nil {
+		return err
+	}
+	if !forked {
+		return nil
+	}
+	return resume.ClearFork(ctx, a.core.Log())
+}
+
+// forget clears the stored session of the CLI and the pending fork,
+// after the CLI could not resume or fork the session. The next run
+// starts a new session.
+func (a *Agent) forget(ctx context.Context) error {
+	return errors.Join(
+		conversation.Clear(ctx, a.core.Log()),
+		resume.ClearFork(ctx, a.core.Log()),
+	)
 }
 
 // drop stops proc after a failure, so that the next run starts a new
@@ -411,24 +434,42 @@ func mcpConfig(servers []agent.MCPServer) (string, error) {
 // command returns the command that starts the CLI of cfg. If the log
 // has the session of a CLI, the command resumes it. Otherwise a saved
 // agent gives the CLI the session ID of [cliSessionID], and fresh is
-// that ID.
-func (a *Agent) command(cfg config) (cmd *exec.Cmd, fresh string, err error) {
+// that ID. If the session has a pending fork of Claude Code, the
+// command forks the session of the fork at its message into fresh, and
+// forked is true.
+func (a *Agent) command(cfg config) (cmd *exec.Cmd, fresh string, forked bool, err error) {
 	args, err := startArgs(cfg, sections.Text(a.core.Log().Messages()))
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
 	id, err := conversation.Get(a.core.Log())
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
+	fork, forked, err := resume.Fork(a.core.Log(), cliName)
+	if err != nil {
+		return nil, "", false, err
+	}
+	forked = forked && id == "" && a.core.SessionID() != ""
 	switch {
 	case id != "":
 		args = append(args, "--resume="+id)
+	case forked:
+		// The CLI copies the session of the fork up to its message, with
+		// the message, into the new session fresh. The session of the
+		// fork does not change.
+		fresh = cliSessionID(a.core.SessionID())
+		args = append(args,
+			"--resume="+fork.Conversation,
+			"--fork-session",
+			"--session-id="+fresh,
+			"--resume-session-at="+fork.Message,
+		)
 	case a.core.SessionID() != "":
 		fresh = cliSessionID(a.core.SessionID())
 		args = append(args, "--session-id="+fresh)
 	}
-	return cliCommand(cfg, args), fresh, nil
+	return cliCommand(cfg, args), fresh, forked, nil
 }
 
 // startArgs returns the arguments of a start of the CLI of cfg with no

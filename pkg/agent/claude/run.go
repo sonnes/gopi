@@ -12,6 +12,7 @@ import (
 
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/agent/internal/cliagent"
+	"github.com/sonnes/gopi/pkg/agent/internal/resume"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
@@ -96,6 +97,9 @@ type apiMessage struct {
 	// the output. [apiMessage.usage] joins them at the end of the message.
 	start *wireUsage
 	final *wireUsage
+	// ref is the Ref of the last assistant line of m. The CLI writes
+	// one line per content block, and the last line ends the message.
+	ref string
 }
 
 // usage returns the usage of m at its end: the counts of final, and the
@@ -430,7 +434,7 @@ func (r *runner) handle(
 		if l.Message == nil {
 			return nil, false, nil
 		}
-		return nil, false, r.assistant(ctx, l.Message)
+		return nil, false, r.assistant(ctx, l)
 
 	case "user":
 		if l.IsReplay {
@@ -439,7 +443,7 @@ func (r *runner) handle(
 		if l.Message == nil {
 			return nil, false, nil
 		}
-		return nil, false, r.user(ctx, l.Message)
+		return nil, false, r.user(ctx, l)
 
 	case "result":
 		// The turn that the CLI started by itself ends before the
@@ -606,7 +610,8 @@ func (r *runner) blockStop(index int) {
 
 // assistant adds the blocks of an assistant line to the message in
 // flight. A line with a new message ID ends the message before it.
-func (r *runner) assistant(ctx context.Context, m *wireMessage) error {
+func (r *runner) assistant(ctx context.Context, l *line) error {
+	m := l.Message
 	newMessage := r.cur != nil && m.ID != "" && r.cur.id != "" && r.cur.id != m.ID
 	if newMessage {
 		if err := r.finish(ctx); err != nil {
@@ -621,6 +626,9 @@ func (r *runner) assistant(ctx context.Context, m *wireMessage) error {
 	}
 	if r.cur.start == nil {
 		r.cur.start = m.Usage
+	}
+	if ref := r.ref(l); ref != "" {
+		r.cur.ref = ref
 	}
 	for _, b := range m.blocks() {
 		c := content(b)
@@ -691,7 +699,10 @@ func (r *runner) finish(ctx context.Context) error {
 	case msg.StopReason == "":
 		msg.StopReason = ai.StopReasonStop
 	}
-	if err := r.em.End(ctx, msg); err != nil {
+	r.em.Ref = m.ref
+	err := r.em.End(ctx, msg)
+	r.em.Ref = ""
+	if err != nil {
 		return err
 	}
 	for _, tc := range calls {
@@ -704,15 +715,33 @@ func (r *runner) finish(ctx context.Context) error {
 }
 
 // user applies a user line: its tool results, then its text. The
-// emitter drops a result for a call that it did not start.
-func (r *runner) user(ctx context.Context, m *wireMessage) error {
+// emitter drops a result for a call that it did not start. Each entry
+// gets the Ref of the line, and no later entry does.
+func (r *runner) user(ctx context.Context, l *line) error {
 	if err := r.finish(ctx); err != nil {
 		return err
 	}
-	if err := r.toolResults(ctx, m); err != nil {
+	r.em.Ref = r.ref(l)
+	defer func() { r.em.Ref = "" }()
+	if err := r.toolResults(ctx, l.Message); err != nil {
 		return err
 	}
-	return r.userText(ctx, m)
+	return r.userText(ctx, l.Message)
+}
+
+// ref returns the [session.Entry.Ref] of the assistant or user line l:
+// the session of the CLI and the uuid of the line. A fork of the session
+// cuts the conversation of the CLI at that line. The lines of a child
+// get no Ref, because the conversation of the CLI is of the parent.
+func (r *runner) ref(l *line) string {
+	if r.isChild() {
+		return ""
+	}
+	return resume.Point{
+		CLI:          cliName,
+		Conversation: l.SessionID,
+		Message:      l.UUID,
+	}.Ref()
 }
 
 // stopFeedbackPrefix starts the text of the user line that the CLI
@@ -741,7 +770,9 @@ func (r *runner) userText(ctx context.Context, m *wireMessage) error {
 		Role:    ai.RoleUser,
 		Content: texts,
 	}
-	return r.em.Input(ctx, []session.Entry{session.NewEntry(msg)})
+	entry := session.NewEntry(msg)
+	entry.Ref = r.em.Ref
+	return r.em.Input(ctx, []session.Entry{entry})
 }
 
 // toolResults stores the tool_result blocks of a user line. The emitter
@@ -788,6 +819,12 @@ func toolContent(raw json.RawMessage) []ai.Content {
 
 // result ends the run at the result line of the CLI.
 func (r *runner) result(ctx context.Context, l *line) ([]ai.Message, error) {
+	if lostSession(l) {
+		// The CLI started, then could not find the session or the
+		// message of the fork. The next run starts a new session.
+		err := fmt.Errorf("claude: %w", agent.ErrNoConversation)
+		return r.fail(ctx, errors.Join(err, r.a.forget(ctx)))
+	}
 	u := usage(&l.Usage).Add(r.segments)
 	if err := r.saveSession(ctx, l.SessionID); err != nil {
 		return r.abort(ctx, u, err)
@@ -838,9 +875,20 @@ func resultError(l *line) error {
 }
 
 // saveSession stores the session ID of the CLI, so that a later CLI
-// resumes it.
+// resumes it. The init and the result lines of the CLI call it, so the
+// session exists. A pending fork is then made, and saveSession clears
+// it. A CLI that exits before these lines leaves the fork, and the next
+// start makes it again.
 func (r *runner) saveSession(ctx context.Context, id string) error {
-	return conversation.Save(ctx, r.a.core.Log(), id)
+	log := r.a.core.Log()
+	if err := conversation.Save(ctx, log, id); err != nil {
+		return err
+	}
+	_, pending, err := resume.Fork(log, cliName)
+	if err != nil || !pending {
+		return err
+	}
+	return resume.ClearFork(ctx, log)
 }
 
 // usage converts the usage of the CLI. A nil usage is zero.

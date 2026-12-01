@@ -124,6 +124,17 @@
 //   - The agent ignores Compaction, because the CLI compacts its own
 //     session.
 //
+// # Forks
+//
+// Each assistant message, tool result, and steer gets the session of
+// the CLI and the uuid of its last line as its [session.Entry.Ref]. A
+// session with a fork mark of [agent.SetFork] and no session of the CLI
+// forks the session of the mark at its line, into the session ID of
+// [Durable]. The session of the mark does not change. The agent clears
+// the mark at the init line or the result line of the new session, so a
+// CLI that exits before these lines makes the fork again at the next
+// start.
+//
 // # Hooks
 //
 // The CLI calls the Hooks of the config at its own hook events, over

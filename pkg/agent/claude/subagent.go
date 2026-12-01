@@ -314,9 +314,9 @@ func (s *subagents) line(ctx context.Context, callID string, l *line) error {
 	}
 	switch l.Type {
 	case "assistant":
-		return c.run.assistant(ctx, l.Message)
+		return c.run.assistant(ctx, l)
 	case "user":
-		return c.run.user(ctx, l.Message)
+		return c.run.user(ctx, l)
 	}
 	return nil
 }

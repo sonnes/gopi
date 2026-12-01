@@ -168,7 +168,8 @@ func (r *runner) sendNow(entries []session.Entry) error {
 }
 
 // replayed stores the steer whose ID the CLI echoed, at the point where
-// the CLI takes it. The echo of other input stores nothing.
+// the CLI takes it. Each message of the steer gets the Ref of the echo.
+// The echo of other input stores nothing.
 func (r *runner) replayed(ctx context.Context, l *line) error {
 	i := slices.IndexFunc(r.pending, func(p pendingSteer) bool { return p.uuid == l.UUID })
 	if i < 0 {
@@ -179,7 +180,14 @@ func (r *runner) replayed(ctx context.Context, l *line) error {
 	if err := r.finish(ctx); err != nil {
 		return err
 	}
-	return r.em.Input(ctx, p.entries)
+	entries := slices.Clone(p.entries)
+	ref := r.ref(l)
+	for i := range entries {
+		if entries[i].Kind == "" {
+			entries[i].Ref = ref
+		}
+	}
+	return r.em.Input(ctx, entries)
 }
 
 // abortedReasons are the terminal reasons of a segment that a steer cut.

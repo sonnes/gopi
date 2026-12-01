@@ -96,6 +96,9 @@ func TestSteerWhileTextStreams(t *testing.T) {
 		{"user", "Reply with: second"},
 		{"assistant", "second"},
 	}, logTexts(a), "the cut message has no block that the CLI completed, so the log has none of it")
+	entries := a.Log().Entries()
+	assert.Empty(t, entries[0].Ref, "the CLI echoes no prompt")
+	assert.Equal(t, "claude:sess-1/steer-1", entries[1].Ref, "the steer gets the uuid of its echo")
 	checkLog(t, a)
 }
 
