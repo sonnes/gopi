@@ -189,6 +189,23 @@ func (s *SessionStore) Load(_ context.Context, id string) (session.Snapshot, err
 	return readSession(path, id, true)
 }
 
+// Delete removes the file of the session id. A delete of an unknown
+// session does nothing. It is the Delete of a [host.Storer].
+func (s *SessionStore) Delete(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	path, err := s.path(id)
+	if err != nil {
+		return err
+	}
+	err = os.Remove(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 // List returns the record and the values of each session in the root,
 // in the order of creation, then of ID. Entries is nil in each
 // snapshot. List reads each file to its end, because a value line can

@@ -121,6 +121,19 @@ func (s *MemoryStore) SetValue(_ context.Context, id string, v StoredValue) erro
 	return nil
 }
 
+// Delete removes the session id with its entries and its values. A
+// delete of an unknown session does nothing. It is the Delete of a
+// [host.Storer].
+func (s *MemoryStore) Delete(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.sessions, id)
+	delete(s.entries, id)
+	delete(s.values, id)
+	return nil
+}
+
 // DeleteValue implements [Storer].
 func (s *MemoryStore) DeleteValue(_ context.Context, id, namespace, key string) error {
 	s.mu.Lock()

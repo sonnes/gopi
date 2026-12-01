@@ -33,6 +33,7 @@ func TestMemoryStore(t *testing.T) {
 	e1.ID = "e1"
 	e2 := session.Text("b")
 	e2.ID = "e2"
+	e2.Ref = "claude:sess-1/line-2"
 	require.NoError(t, store.Append(ctx, "s1", e1, e2))
 
 	snap, err = store.Load(ctx, "s1")
@@ -40,6 +41,7 @@ func TestMemoryStore(t *testing.T) {
 	require.Len(t, snap.Entries, 2)
 	assert.Equal(t, "e1", snap.Entries[0].ID)
 	assert.Equal(t, "e2", snap.Entries[1].ID)
+	assert.Equal(t, "claude:sess-1/line-2", snap.Entries[1].Ref, "the store keeps the ref")
 
 	_, err = store.Load(ctx, "nope")
 	assert.ErrorIs(t, err, session.ErrNotFound)
@@ -102,4 +104,19 @@ func TestMemoryStoreList(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ok)
 	assert.Equal(t, "first", got)
+}
+
+func TestMemoryStoreDelete(t *testing.T) {
+	ctx := context.Background()
+	store := session.NewMemoryStore()
+	require.NoError(t, store.Create(ctx, session.Session{ID: "s1"}))
+	require.NoError(t, store.Append(ctx, "s1", session.Text("hi")))
+
+	require.NoError(t, store.Delete(ctx, "s1"))
+	_, err := store.Load(ctx, "s1")
+	require.ErrorIs(t, err, session.ErrNotFound)
+	require.NoError(t, store.Delete(ctx, "s1"), "a delete of an unknown session does nothing")
+	list, err := store.List(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, list)
 }

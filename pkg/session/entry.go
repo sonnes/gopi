@@ -31,6 +31,13 @@ type Entry struct {
 	// skips it, so the next run does not read it.
 	Ephemeral bool `json:"ephemeral,omitempty"`
 
+	// Ref is the ID of the message in the conversation of an agent CLI,
+	// as "<cli>:<conversation>/<message>", such as
+	// "claude:<session>/<line uuid>" or "codex:<thread>/<turn>". Empty
+	// means none. A fork of the log cuts the conversation of the CLI at
+	// the last Ref that it copies.
+	Ref string `json:"ref,omitempty"`
+
 	// Kind names a custom entry, such as "compaction". Empty means a
 	// message entry. The kind "gopi" and every kind that starts with
 	// "gopi." are reserved for this module.

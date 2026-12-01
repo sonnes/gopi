@@ -41,7 +41,9 @@ func TestStoreRoundTrip(t *testing.T) {
 	assert.ErrorIs(t, store.Create(ctx, rec), session.ErrExists)
 
 	require.NoError(t, store.Append(ctx, "s1", entry("e1", "a")))
-	require.NoError(t, store.Append(ctx, "s1", entry("e2", "b")))
+	e2 := entry("e2", "b")
+	e2.Ref = "codex:th-1/turn-1"
+	require.NoError(t, store.Append(ctx, "s1", e2))
 
 	reopened, err := storefs.Sessions(filepath.Join(dir, "sessions"))
 	require.NoError(t, err)
@@ -52,6 +54,7 @@ func TestStoreRoundTrip(t *testing.T) {
 	assert.Equal(t, "e1", snap.Entries[0].ID)
 	assert.Equal(t, "e2", snap.Entries[1].ID)
 	assert.Equal(t, "b", snap.Entries[1].Message.Text())
+	assert.Equal(t, "codex:th-1/turn-1", snap.Entries[1].Ref, "the store keeps the ref")
 
 	data, err := os.ReadFile(filepath.Join(dir, "sessions", "s1.jsonl"))
 	require.NoError(t, err)
@@ -338,4 +341,18 @@ func TestStoreCreateKeepsAWholeRecord(t *testing.T) {
 	snap, err := store.Load(ctx, "s1")
 	require.NoError(t, err)
 	assert.Len(t, snap.Entries, 1)
+}
+
+func TestStoreDelete(t *testing.T) {
+	ctx := context.Background()
+	store, err := storefs.Sessions(t.TempDir())
+	require.NoError(t, err)
+	require.NoError(t, store.Create(ctx, record("s1")))
+	require.NoError(t, store.Append(ctx, "s1", entry("e1", "hi")))
+
+	require.NoError(t, store.Delete(ctx, "s1"))
+	_, err = store.Load(ctx, "s1")
+	require.ErrorIs(t, err, session.ErrNotFound)
+	require.NoError(t, store.Delete(ctx, "s1"), "a delete of an unknown session does nothing")
+	require.NoError(t, store.Create(ctx, record("s1")), "the ID is free again")
 }
