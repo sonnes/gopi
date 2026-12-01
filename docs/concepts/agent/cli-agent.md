@@ -32,6 +32,10 @@ flowchart LR
 - The ID of the CLI conversation is a session value, so `Durable` resumes the same conversation. Each agent reads and writes it only through `internal/resume`, and a caller never sees it.
 - A saved Claude Code agent starts a new CLI session with `--session-id`, and the ID is a UUIDv5 of the gopi session ID. So one gopi session always gives the same CLI session. If an earlier CLI made that session and exited before the agent stored the ID, the CLI reports that the ID is in use. Then the agent stores the ID and resumes the session.
 - If the CLI cannot find the stored conversation, the run fails with `agent.ErrNoConversation`, and the agent clears the ID. The next run starts a new conversation of the CLI, and the log keeps its messages. The host ends that run with the stop reason `lost`.
+- Each assistant message and tool result in the log keeps its ref. Claude Code gives the uuid of the last line of a message, and Codex gives the turn. A prompt gets no ref, because the log stores it before the CLI reports an ID. A steer of Claude Code gets the uuid of its echo.
+- A [fork](../host/host.md) marks its session with the last ref of the copied log. The first start of the agent of that CLI forks the conversation of the source at that message. The CLI then keeps the history and the prompt cache of the source, and the source does not change.
+- The agent clears the mark when the CLI reports the new conversation. If the CLI exits before that, the mark stays, and the next start forks again.
+- The harness ignores the mark and reads the log. The agent of another CLI ignores the mark and starts a new conversation with no history, because a CLI agent never reads the log. The application must give that agent the history. If the CLI cannot find the conversation or the message of the fork, the run fails with `agent.ErrNoConversation`, as for a lost conversation.
 - The CLI runs only its own tools, so the `Tools` of the config pick the tools of the CLI that run, and a CLI agent runs no tool of the caller.
 - One process lives as long as the agent: the first run starts it, and `Close` stops it. Each run after the first then starts with no handshake.
 - On Unix, the CLI leads a process group of its own, and a stop or a kill signals the whole group. A command that a tool started, such as a sleep in the background, then ends with the CLI. A signal to the CLI only lost, because its children stayed alive after it. The group is a new session, so a command that opens the terminal gets an error and does not stop.
@@ -50,6 +54,7 @@ flowchart LR
 | Change how a CLI process starts or stops    | `pkg/agent/internal/cliproc/cliproc.go` |
 | Change the environment of a CLI             | `pkg/agent/internal/cliproc/cliproc.go` |
 | Change where a CLI keeps its conversation ID | `pkg/agent/internal/resume/resume.go` |
+| Change how a session marks the fork of a CLI | `pkg/agent/internal/resume/fork.go` |
 | Change how stderr reaches an error          | `pkg/agent/internal/tail/tail.go` |
 | Record or replay a trace                    | `internal/stdiorr/rr.go`          |
 

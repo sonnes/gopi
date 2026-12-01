@@ -1,5 +1,5 @@
 // Package host runs sessions of gopi agents for a Go program. A program
-// drives each session by its ID: [Host.Create], [Host.Send],
+// drives each session by its ID: [Host.Create], [Host.Fork], [Host.Send],
 // [Host.Interrupt], and [Host.Confirm]. The model spec of a session picks
 // the driver of the catalog: the harness, Claude Code, or Codex.
 //

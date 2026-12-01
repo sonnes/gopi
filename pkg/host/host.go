@@ -48,6 +48,10 @@ type Storer interface {
 	session.Storer
 	// List returns each session of the store.
 	List(ctx context.Context) ([]session.Snapshot, error)
+	// Delete removes the session id with its log and its values. A
+	// delete of an unknown session does nothing. The host deletes only
+	// a session that [Host.Fork] could not finish.
+	Delete(ctx context.Context, id string) error
 }
 
 // Host runs sessions of gopi agents. Create one with [Open]. A Host is
@@ -307,19 +311,28 @@ type Config struct {
 // Create returns its error. The session then stays idle, with
 // [StopError], and the next message starts the agent again.
 func (h *Host) Create(ctx context.Context, config Config) (Session, error) {
-	if config.ID == "" {
-		config.ID = h.newID()
+	config, err := h.prepare(config)
+	if err != nil {
+		return Session{}, err
 	}
-	if _, _, err := h.agentConfig(config); err != nil {
-		return Session{}, fmt.Errorf("host: session %s: %w", config.ID, err)
-	}
-
-	s, err := h.add(ctx, config)
+	s, err := h.add(ctx, config, nil)
 	if err != nil {
 		return Session{}, err
 	}
 	err = s.startAgent(ctx)
 	return s.snapshot(), err
+}
+
+// prepare gives config an ID if it has none, and checks it, as
+// [Host.Create] says.
+func (h *Host) prepare(config Config) (Config, error) {
+	if config.ID == "" {
+		config.ID = h.newID()
+	}
+	if _, _, err := h.agentConfig(config); err != nil {
+		return config, fmt.Errorf("host: session %s: %w", config.ID, err)
+	}
+	return config, nil
 }
 
 // Definitions returns the definitions that a session of config loads:
@@ -450,10 +463,12 @@ func (h *Host) checkTools(config Config) error {
 	return nil
 }
 
-// add writes the session of config to the store, and adds it to the
-// index. It holds the lock of the host during the writes, so two calls
-// cannot add one ID.
-func (h *Host) add(ctx context.Context, config Config) (*hosted, error) {
+// add writes the session of config to the store, with entries as its
+// log, and adds it to the index. It holds the lock of the host during
+// the writes, so two calls cannot add one ID, and no run starts before
+// the log has entries. If a write after the record fails, add deletes
+// the session from the store.
+func (h *Host) add(ctx context.Context, config Config, entries []session.Entry) (*hosted, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
@@ -473,7 +488,6 @@ func (h *Host) add(ctx context.Context, config Config) (*hosted, error) {
 	if err != nil {
 		return nil, fmt.Errorf("host: create session %s: %w", config.ID, err)
 	}
-
 	sess := Session{
 		ID:        config.ID,
 		Status:    StatusIdle,
@@ -481,16 +495,28 @@ func (h *Host) add(ctx context.Context, config Config) (*hosted, error) {
 		UpdatedAt: created,
 	}
 	sess.setConfig(config)
-	if err := setStored(ctx, h.store, config.ID, configValue, config); err != nil {
-		return nil, err
-	}
-	if err := setStored(ctx, h.store, config.ID, sessionValue, sess); err != nil {
-		return nil, err
+	if err := h.fill(ctx, sess, config, entries); err != nil {
+		// The session is half made, so no restart may list it. The
+		// write ignores the cancel of ctx, as a cancel can be the cause.
+		del := h.store.Delete(context.WithoutCancel(ctx), config.ID)
+		return nil, errors.Join(err, del)
 	}
 	s := newHosted(h, sess)
 	h.sessions[config.ID] = s
 	h.hub.publish(Event{Session: sess})
 	return s, nil
+}
+
+// fill writes entries as the log of the new session of config, then its
+// config and sess as its values.
+func (h *Host) fill(ctx context.Context, sess Session, config Config, entries []session.Entry) error {
+	if err := seed(ctx, h.store, config.ID, entries); err != nil {
+		return err
+	}
+	if err := setStored(ctx, h.store, config.ID, configValue, config); err != nil {
+		return err
+	}
+	return setStored(ctx, h.store, config.ID, sessionValue, sess)
 }
 
 // session returns the session id, or [ErrNotFound].

@@ -92,6 +92,8 @@ Add a term when you name a new abstraction. Keep one name for one thing.
 | entry         | One item of a log: a message, or a custom entry              | record, row, event          |
 | ephemeral entry | An entry that the model reads in its run, and that the store does not keep | transient message, temp entry |
 | custom entry  | An entry with a kind and data and no message. The model never reads it | marker, meta entry |
+| ref           | The ID of the message of an entry in the conversation of a CLI: the CLI, the conversation, and the message | cut point, CLI message ID |
+| fork          | A session whose log starts with a copy of the entries of another session | branch, clone |
 | value         | One piece of application state in a session, named by a namespace and a key | metadata, attribute, setting |
 | store         | What keeps the sessions, with the record, the entries, and the values of each. A store can also read the definitions | database, backend, repository |
 | snapshot      | A copy of a state, as JSON, that a viewer applies events to. `session.Snapshot` is a session as a store loads it | dump, checkpoint |
