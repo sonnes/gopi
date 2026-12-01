@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 
@@ -380,13 +381,19 @@ func (a *Agent) connect(ctx context.Context, cfg config) (*conn, string, error) 
 	c = dial(p, cfg.Approve, cfg.Dir)
 	c.set = cfg.set
 	c.skillKey = key
-	res, err := c.handshake(ctx, a.threadParams(cfg, threadID, roles), skillRoot)
+	method, params, forked, err := a.open(cfg, threadID, roles)
 	if err != nil {
 		c.kill()
-		if threadID != "" && lostThread(err) {
+		return nil, "", err
+	}
+	res, err := c.handshake(ctx, method, params, skillRoot)
+	if err != nil {
+		c.kill()
+		if (threadID != "" || forked) && lostThread(err) {
 			err = errors.Join(
 				fmt.Errorf("codex: %w", agent.ErrNoConversation),
 				conversation.Clear(ctx, a.core.Log()),
+				resume.ClearFork(ctx, a.core.Log()),
 			)
 		}
 		return nil, "", err
@@ -395,12 +402,38 @@ func (a *Agent) connect(ctx context.Context, cfg config) (*conn, string, error) 
 		c.kill()
 		return nil, "", err
 	}
+	if forked {
+		if err := resume.ClearFork(ctx, a.core.Log()); err != nil {
+			c.kill()
+			return nil, "", err
+		}
+	}
 
 	a.mu.Lock()
 	a.conn = c
 	a.model = res.Model
 	a.mu.Unlock()
 	return c, res.Thread.ID, nil
+}
+
+// open returns the method and the parameters that open the thread of
+// the session of cfg. With a stored thread ID, it is thread/resume. With a
+// pending fork of Codex, it is thread/fork, which copies the thread of
+// the fork up to its turn, with the turn, into a new thread, and forked
+// is true. Otherwise it is thread/start.
+func (a *Agent) open(cfg config, threadID string, roles map[string]any) (method string, params threadParams, forked bool, err error) {
+	params = a.threadParams(cfg, threadID, roles)
+	if threadID != "" {
+		return "thread/resume", params, false, nil
+	}
+	fork, ok, err := resume.Fork(a.core.Log(), cliName)
+	if err != nil || !ok {
+		return "thread/start", params, false, err
+	}
+	params.ThreadID = fork.Conversation
+	params.LastTurnID = fork.Message
+	params.ExcludeTurns = true
+	return "thread/fork", params, true, nil
 }
 
 // skillMention is the start of a mention of a skill that Codex loads.
@@ -461,14 +494,19 @@ func fileInput(f ai.File) userInput {
 	}
 }
 
-// lostThreadText is in the error of thread/resume when the CLI cannot
-// find the thread.
-const lostThreadText = "no rollout found for thread id"
+// lostTexts are in the error of thread/resume or thread/fork when the
+// CLI cannot find the thread, or the turn of the fork.
+var lostTexts = []string{
+	"no rollout found for thread id",
+	"turn not found",
+}
 
 // lostThread reports whether err says that the CLI cannot find the
-// thread to resume.
+// thread to resume, or the turn to fork at.
 func lostThread(err error) bool {
-	return strings.Contains(err.Error(), lostThreadText)
+	return slices.ContainsFunc(lostTexts, func(text string) bool {
+		return strings.Contains(err.Error(), text)
+	})
 }
 
 // drop stops c and forgets it, so that the next Run starts a new

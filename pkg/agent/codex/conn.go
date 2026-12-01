@@ -384,19 +384,15 @@ func (c *conn) setSkillRoot(ctx context.Context, skillRoot string) error {
 	return nil
 }
 
-// handshake initializes the connection, then starts the thread, or
-// resumes it if params has a thread ID.
-func (c *conn) handshake(ctx context.Context, params threadParams, skillRoot string) (threadResult, error) {
+// handshake initializes the connection, then opens the thread with
+// method: thread/start, thread/resume, or thread/fork.
+func (c *conn) handshake(ctx context.Context, method string, params threadParams, skillRoot string) (threadResult, error) {
 	var res threadResult
 	if err := c.initialize(ctx); err != nil {
 		return res, err
 	}
 	if err := c.setSkillRoot(ctx, skillRoot); err != nil {
 		return res, err
-	}
-	method := "thread/start"
-	if params.ThreadID != "" {
-		method = "thread/resume"
 	}
 	err := c.call(ctx, method, params, &res)
 	return res, err

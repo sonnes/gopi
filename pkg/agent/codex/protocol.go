@@ -70,10 +70,16 @@ type clientInfo struct {
 	Version string `json:"version"`
 }
 
-// threadParams are the parameters of thread/start and thread/resume.
-// Only thread/resume has a ThreadID.
+// threadParams are the parameters of thread/start, thread/resume, and
+// thread/fork. Only thread/resume and thread/fork have a ThreadID. Only
+// thread/fork has LastTurnID and ExcludeTurns.
 type threadParams struct {
-	ThreadID              string         `json:"threadId,omitempty"`
+	ThreadID string `json:"threadId,omitempty"`
+	// LastTurnID is the last turn of ThreadID that the fork keeps.
+	LastTurnID string `json:"lastTurnId,omitempty"`
+	// ExcludeTurns leaves the turns out of the result of thread/fork.
+	ExcludeTurns bool `json:"excludeTurns,omitempty"`
+
 	Model                 string         `json:"model,omitempty"`
 	Cwd                   string         `json:"cwd,omitempty"`
 	ApprovalPolicy        approvalPolicy `json:"approvalPolicy,omitempty"`
@@ -88,7 +94,8 @@ type skillRootsParams struct {
 	ExtraRoots []string `json:"extraRoots"`
 }
 
-// threadResult is the result of thread/start and thread/resume.
+// threadResult is the result of thread/start, thread/resume, and
+// thread/fork.
 type threadResult struct {
 	Thread struct {
 		ID string `json:"id"`

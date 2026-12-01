@@ -1,0 +1,7 @@
+stdiorr trace v1
+# Hand-written. The thread of the source has no turn of the fork.
+> {"id":1,"method":"initialize","params":{"clientInfo":{"name":"gopi","title":"gopi","version":"0.0.0"},"capabilities":null}}
+< {"id":1,"result":{"userAgent":"gopi/0.163.0","codexHome":"/home/me/.codex","platformFamily":"unix","platformOs":"macos"}}
+> {"method":"initialized"}
+> {"id":2,"method":"thread/fork","params":{"threadId":"th0","lastTurnId":"tu0","excludeTurns":true,"cwd":"/work","approvalPolicy":"never"}}
+< {"error":{"code":-32600,"message":"turn not found: tu0"},"id":2}

@@ -56,6 +56,9 @@ func (d driver) ListModels(ctx context.Context) ([]ai.Model, error) {
 	return listModels(ctx, newOptions(d.opts))
 }
 
+// CLI implements [agent.CLIDriver].
+func (d driver) CLI() string { return cliName }
+
 // Start starts the durable agent of the session c.SessionID.
 func (d driver) Start(ctx context.Context, c agent.Config) (agent.Runner, error) {
 	a, err := Durable(ctx, c, d.options()...)

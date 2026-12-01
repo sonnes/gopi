@@ -9,6 +9,7 @@ import (
 
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/agent/internal/cliagent"
+	"github.com/sonnes/gopi/pkg/agent/internal/resume"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
@@ -235,7 +236,7 @@ func (t *turn) read(ctx context.Context, method string, request any) (ai.Usage, 
 				t.dead = true
 				return t.usage, err
 			}
-			t.turnID = res.Turn.ID
+			t.setTurn(res.Turn.ID)
 			if cancelled {
 				if err := t.interrupt(); err != nil {
 					t.dead = true
@@ -258,7 +259,7 @@ func (t *turn) read(ctx context.Context, method string, request any) (ai.Usage, 
 				t.dead = true
 				return t.usage, fmt.Errorf("codex: %s: no turn in the notification", m.Method)
 			}
-			t.turnID = p.Turn.ID
+			t.setTurn(p.Turn.ID)
 			if cancelled {
 				if err := t.interrupt(); err != nil {
 					t.dead = true
@@ -278,10 +279,23 @@ func (t *turn) read(ctx context.Context, method string, request any) (ai.Usage, 
 	}
 }
 
+// setTurn sets the ID of the turn. Each assistant message and tool
+// result of the turn gets the turn as its [session.Entry.Ref], so a fork
+// of the session cuts the thread after the turn.
+func (t *turn) setTurn(id string) {
+	t.turnID = id
+	t.emitter.Ref = resume.Point{
+		CLI:          cliName,
+		Conversation: t.threadID,
+		Message:      id,
+	}.Ref()
+}
+
 // reset clears the state of the last turn, so that t can start a new
 // turn. The usage stays, because a run reports the sum of its turns.
 func (t *turn) reset() {
 	t.turnID = ""
+	t.emitter.Ref = ""
 	t.early = nil
 	t.active = ""
 	t.queue = nil

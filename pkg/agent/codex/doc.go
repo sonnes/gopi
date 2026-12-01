@@ -14,7 +14,10 @@
 //     process.
 //
 // The Codex thread ID is a value on the log, so a [Durable] agent over
-// a stored session resumes the same thread.
+// a stored session resumes the same thread. Each assistant message and
+// tool result gets the turn as its [session.Entry.Ref]. A session with
+// a fork mark of [agent.SetFork] and no thread forks the thread of the
+// mark after its turn, with thread/fork.
 //
 // The agent declines every approval request from the CLI, unless the
 // Approve function of the config answers it.
