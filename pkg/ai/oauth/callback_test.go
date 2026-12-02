@@ -214,3 +214,50 @@ func TestCallback_PageForTheBrowser(t *testing.T) {
 	assert.Contains(t, p.contentType, "text/html")
 	assert.True(t, strings.Contains(p.body, "close this window"))
 }
+
+func TestCallback_CloseFinishesThePage(t *testing.T) {
+	// A close directly after Wait races the write of the page, so the
+	// test repeats the sign-in to make a cut page show.
+	const signIns = 50
+
+	for range signIns {
+		cb, err := oauth.Listen(0, callbackPath)
+		require.NoError(t, err)
+
+		status := redirect(t, cb, url.Values{
+			"code":  {"c"},
+			"state": {"s1"},
+		})
+		_, err = cb.Wait(t.Context(), "s1", nil)
+		require.NoError(t, err)
+		require.NoError(t, cb.Close())
+
+		require.Equal(t, http.StatusOK, <-status)
+	}
+}
+
+func TestCallback_CloseWithWaitingRedirect(t *testing.T) {
+	// The redirect waits for a Wait that never comes. Close must not
+	// wait for it.
+	const closeLimit = 2 * time.Second
+
+	cb, err := oauth.Listen(0, callbackPath)
+	require.NoError(t, err)
+	go func() {
+		res, err := http.Get(cb.RedirectURI() + "?code=c&state=s1")
+		if err == nil {
+			res.Body.Close()
+		}
+	}()
+	time.Sleep(50 * time.Millisecond)
+
+	closed := make(chan error, 1)
+	go func() { closed <- cb.Close() }()
+
+	select {
+	case err := <-closed:
+		require.NoError(t, err)
+	case <-time.After(closeLimit):
+		t.Fatal("Close waits for a redirect that Wait never reads")
+	}
+}

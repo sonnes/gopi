@@ -9,10 +9,17 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 // loopbackHost is the host of the listener and of the redirect URI.
 const loopbackHost = "127.0.0.1"
+
+// shutdownTimeout is the longest time that [Callback.Close] waits for
+// the pages that the listener still writes. After it, Close cuts the
+// open connections, so a client that stalls cannot hold Close.
+const shutdownTimeout = 5 * time.Second
 
 // Callback is the loopback listener of an authorization code flow. It
 // receives the redirect of the browser. Open it with [Listen] before
@@ -22,6 +29,10 @@ type Callback struct {
 	srv       *http.Server
 	uri       string
 	redirects chan redirect
+
+	// closing ends each request that waits for Wait, when Close starts.
+	closing   chan struct{}
+	closeOnce sync.Once
 }
 
 // redirect is one request of the browser. Wait sends the page for the
@@ -69,6 +80,7 @@ func Listen(port int, path string) (*Callback, error) {
 	c := &Callback{
 		uri:       "http://" + net.JoinHostPort(loopbackHost, strconv.Itoa(bound)) + path,
 		redirects: make(chan redirect),
+		closing:   make(chan struct{}),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc(path, c.serve)
@@ -83,9 +95,21 @@ func (c *Callback) RedirectURI() string {
 	return c.uri
 }
 
-// Close stops the listener.
+// Close stops the listener. Before it returns, it waits for the pages
+// that the listener still writes. An example is the page of the redirect
+// that [Callback.Wait] read. Thus the browser gets the full page. A
+// request that waits for Wait gets no page. If the pages take longer
+// than 5 seconds, Close cuts the open connections.
 func (c *Callback) Close() error {
-	return c.srv.Close()
+	c.closeOnce.Do(func() { close(c.closing) })
+
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	err := c.srv.Shutdown(ctx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return c.srv.Close()
+	}
+	return err
 }
 
 // Wait returns the query of the first redirect that carries state. It
@@ -145,7 +169,8 @@ func (c *Callback) Wait(
 }
 
 // serve gives one redirect to Wait, and it shows the page that Wait
-// sends back. If the browser leaves first, serve stops.
+// sends back. If the browser leaves first, or if Close starts before
+// Wait reads the redirect, serve stops.
 func (c *Callback) serve(w http.ResponseWriter, r *http.Request) {
 	rd := redirect{
 		query: r.URL.Query(),
@@ -154,6 +179,8 @@ func (c *Callback) serve(w http.ResponseWriter, r *http.Request) {
 	select {
 	case c.redirects <- rd:
 	case <-r.Context().Done():
+		return
+	case <-c.closing:
 		return
 	}
 
