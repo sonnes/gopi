@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -19,35 +20,56 @@ const descriptionSep = "\n\n"
 
 var errNoDescription = errors.New("the skill has no description and no body")
 
-// readSkills reads one skill from each folder in the skills folder
-// that holds a SKILL.md file, in name order:
-//
-//	skills/<name>/SKILL.md  one skill; the other files of <name> are its support files
-//
-// It looks one level deep only, as Claude Code does. A folder with no
-// SKILL.md is not a skill. The name of a skill is the name of its
-// folder, so two skills of one folder never have the same name. If the
-// frontmatter gives another name, the skill keeps it in Extra["name"].
-// A file that does not parse goes to set.Errors.
-func (s fsSource) readSkills(ctx context.Context, set *Set) error {
-	entries, err := s.readDir(set, skillsDir)
-	if err != nil {
-		return err
-	}
+// maxSkillDepth is the most folders from the skills folder to a skill
+// folder, such as skills/a/b/c/<name>. A deeper folder is not read, so
+// a link to a folder above or a large tree does not stall a load.
+const maxSkillDepth = 4
 
-	for _, e := range entries {
-		if err := ctx.Err(); err != nil {
-			return err
+// readSkills reads one skill from each folder under the skills folder
+// that holds a SKILL.md file, at a depth of up to [maxSkillDepth]
+// folders:
+//
+//	skills/<name>/SKILL.md          one skill; the other files of <name> are its support files
+//	skills/<group>/<name>/SKILL.md  one skill in a group folder
+//
+// A folder with a SKILL.md is a skill, and the walk does not go into
+// it. A folder with no SKILL.md is a group folder, and the walk goes
+// into it. The name of a skill is the name of its own folder, not its
+// path. If two folders give one name, the first in path order wins,
+// and the second goes to set.Errors. If the frontmatter gives another
+// name, the skill keeps it in Extra["name"]. A file that does not
+// parse goes to set.Errors. The skills are in name order.
+func (s fsSource) readSkills(ctx context.Context, set *Set) error {
+	var skills []Skill
+	first := map[string]string{}
+	walk := func(folder string, e fs.DirEntry, err error) error {
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
 		}
-		folder := path.Join(skillsDir, e.Name())
-		if s.badLink(set, folder, e) || !e.IsDir() {
-			continue
+		isMissingRoot := folder == skillsDir && errors.Is(err, fs.ErrNotExist)
+		if isMissingRoot {
+			return fs.SkipAll
+		}
+		if s.linkError(set, folder, err) {
+			return fs.SkipDir
+		}
+		if err != nil {
+			return fmt.Errorf("def: read %s: %w", s.path(folder), err)
+		}
+		if s.badLink(set, folder, e) || !e.IsDir() || folder == skillsDir {
+			return nil
 		}
 
 		name := path.Join(folder, SkillFile)
 		data, err := fs.ReadFile(s.fsys, name)
-		if errors.Is(err, fs.ErrNotExist) || s.linkError(set, name, err) {
-			continue
+		if errors.Is(err, fs.ErrNotExist) {
+			if strings.Count(folder, "/") >= maxSkillDepth {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if s.linkError(set, name, err) {
+			return fs.SkipDir
 		}
 		if err != nil {
 			return fmt.Errorf("def: read %s: %w", s.path(name), err)
@@ -56,8 +78,14 @@ func (s fsSource) readSkills(ctx context.Context, set *Set) error {
 		skill, err := parseSkill(e.Name(), data)
 		if err != nil {
 			set.Errors = append(set.Errors, &FileError{Path: s.path(name), Err: err})
-			continue
+			return fs.SkipDir
 		}
+		if other, ok := first[skill.Name]; ok {
+			err := fmt.Errorf("the skill %s has the name of the skill %s", s.path(name), s.path(other))
+			set.Errors = append(set.Errors, &FileError{Path: s.path(name), Err: err})
+			return fs.SkipDir
+		}
+		first[skill.Name] = name
 
 		files, err := fs.Sub(s.fsys, folder)
 		if err != nil {
@@ -66,8 +94,15 @@ func (s fsSource) readSkills(ctx context.Context, set *Set) error {
 		skill.Files = files
 		skill.Scope = s.scope
 		skill.Path = s.diskPath(name)
-		set.Skills = append(set.Skills, skill)
+		skills = append(skills, skill)
+		return fs.SkipDir
 	}
+	if err := fs.WalkDir(s.fsys, skillsDir, walk); err != nil {
+		return err
+	}
+
+	slices.SortFunc(skills, func(a, b Skill) int { return strings.Compare(a.Name, b.Name) })
+	set.Skills = append(set.Skills, skills...)
 	return nil
 }
 
@@ -160,19 +195,6 @@ func joinNonEmpty(parts ...string) string {
 		}
 	}
 	return strings.Join(kept, descriptionSep)
-}
-
-// readDir reads the entries of dir in fsys, in name order. A dir that
-// does not exist, or a link that [Dir] does not follow, has no entries.
-func (s fsSource) readDir(set *Set, dir string) ([]fs.DirEntry, error) {
-	entries, err := fs.ReadDir(s.fsys, dir)
-	if errors.Is(err, fs.ErrNotExist) || s.linkError(set, dir, err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("def: read %s: %w", s.path(dir), err)
-	}
-	return entries, nil
 }
 
 // linkError reports whether err is a link that [Dir] does not follow,

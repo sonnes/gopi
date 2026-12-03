@@ -84,6 +84,23 @@ func TestWrite_WritesTheFilesOfTheEncoder(t *testing.T) {
 	assert.Equal(t, "Review it.", set.Agents[0].Prompt)
 }
 
+func TestWrite_PutsASkillOfAGroupFolderInTheSkillsFolder(t *testing.T) {
+	useTemp(t)
+	src := t.TempDir()
+	group := filepath.Join(src, "skills", "research", "amazon")
+	require.NoError(t, os.MkdirAll(filepath.Join(group, "scripts"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(group, def.SkillFile), []byte("---\ndescription: Research.\n---\nbody\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(group, "scripts", "run.sh"), []byte("echo run\n"), 0o644))
+	set, err := def.Dir("team", src).Load(t.Context())
+	require.NoError(t, err)
+
+	dir := write(t, set, encoder{"test"})
+
+	folder := defsdir.SkillFolder(dir, encoder{"test"}, "amazon")
+	assert.FileExists(t, filepath.Join(folder, def.SkillFile))
+	assert.FileExists(t, filepath.Join(folder, "scripts", "run.sh"))
+}
+
 func TestWrite_TheSameContentGivesTheSameFolder(t *testing.T) {
 	useTemp(t)
 

@@ -71,7 +71,6 @@ func TestSkillsReadsEachSkillFolder(t *testing.T) {
 		"skills/review/SKILL.md":       skillFile("Review a diff.", "Read the diff.\n"),
 		"skills/notes/README.md":       file("not a skill\n"),
 		"skills/README.md":             file("not a skill\n"),
-		"skills/deep/nested/SKILL.md":  skillFile("Too deep.", "body"),
 	}
 
 	got, err := skillsOf(context.Background(), fsys)
@@ -88,6 +87,53 @@ func TestSkillsReadsEachSkillFolder(t *testing.T) {
 	script, err := fs.ReadFile(deploy.Files, "scripts/run.sh")
 	require.NoError(t, err)
 	assert.Equal(t, "echo deploy\n", string(script))
+}
+
+func TestSkillsReadGroupFolders(t *testing.T) {
+	fsys := fstest.MapFS{
+		"skills/research/amazon/SKILL.md":       skillFile("Research Amazon.", "body"),
+		"skills/research/amazon/notes/SKILL.md": skillFile("A support file.", "body"),
+		"skills/research/amazon/scripts/run.sh": file("echo run\n"),
+		"skills/research/web/deep/SKILL.md":     skillFile("Research deep.", "body"),
+		"skills/research/README.md":             file("not a skill\n"),
+		"skills/deploy/SKILL.md":                skillFile("Deploy.", "body"),
+		"skills/empty/notes/README.md":          file("not a skill\n"),
+	}
+
+	set := setOf(t, fsys)
+
+	assert.Equal(t, []string{"amazon", "deep", "deploy"}, skillNames(set.Skills))
+	assert.Empty(t, set.Errors)
+	amazon := set.Skills[0]
+	assert.Equal(t, "Research Amazon.", amazon.Description)
+	script, err := fs.ReadFile(amazon.Files, "scripts/run.sh")
+	require.NoError(t, err)
+	assert.Equal(t, "echo run\n", string(script))
+}
+
+func TestSkillsWithTheSameNameKeepTheFirstInPathOrder(t *testing.T) {
+	fsys := fstest.MapFS{
+		"skills/a/deploy/SKILL.md": skillFile("First.", "body"),
+		"skills/b/deploy/SKILL.md": skillFile("Second.", "body"),
+	}
+
+	set := setOf(t, fsys)
+
+	require.Len(t, set.Skills, 1)
+	assert.Equal(t, "First.", set.Skills[0].Description)
+	assert.Equal(t, []string{"skills/b/deploy/SKILL.md"}, fileErrorPaths(t, set.Errors))
+}
+
+func TestSkillsStopAtTheDepthLimit(t *testing.T) {
+	fsys := fstest.MapFS{
+		"skills/a/b/c/four/SKILL.md":   skillFile("Four deep.", "body"),
+		"skills/a/b/c/d/five/SKILL.md": skillFile("Five deep.", "body"),
+	}
+
+	set := setOf(t, fsys)
+
+	assert.Equal(t, []string{"four"}, skillNames(set.Skills))
+	assert.Empty(t, set.Errors)
 }
 
 func TestSkillsTakeTheNameOfTheFolder(t *testing.T) {

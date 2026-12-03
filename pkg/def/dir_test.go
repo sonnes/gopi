@@ -153,3 +153,17 @@ func TestDirDoesNotLoopOnALinkToAFolderAbove(t *testing.T) {
 
 	require.Len(t, set.Agents, 1)
 }
+
+func TestDirDoesNotLoopOnALinkInTheSkillsFolder(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"skills/group/deploy/SKILL.md": "---\ndescription: Deploy.\n---\nRun it.\n",
+	})
+	require.NoError(t, os.Symlink(filepath.Join(dir, "skills"), filepath.Join(dir, "skills", "group", "loop")))
+
+	set, err := def.Dir("user", dir).Load(t.Context())
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"deploy"}, skillNames(set.Skills))
+	assert.Equal(t, filepath.Join(dir, "skills", "group", "deploy", "SKILL.md"), set.Skills[0].Path)
+}

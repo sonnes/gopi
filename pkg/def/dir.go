@@ -19,9 +19,10 @@ const (
 
 // FS returns a source of the definitions in fsys:
 //
-//	agents/**/*.md     one agent from each file, at any depth
-//	skills/*/SKILL.md  one skill from each folder; the other files of
-//	                   the folder are its support files
+//	agents/**/*.md      one agent from each file, at any depth
+//	skills/**/SKILL.md  one skill from each folder with a SKILL.md, up
+//	                    to 4 folders deep; the other files of the folder
+//	                    are its support files
 //
 // An [embed.FS] of files that ship in the binary then reads the same as
 // a folder on disk. A missing part gives nothing. Each definition gets
@@ -79,9 +80,11 @@ func (s fsSource) diskPath(name string) string {
 // load. Each definition gets scope as its Scope, and its path on disk
 // as its Path.
 //
-// Dir follows a symbolic link at agents, at skills, at a skill folder,
-// or at an agent file, to any target, because the caller chose the
-// path. A link with no target goes to [Set.Errors].
+// Dir follows a symbolic link at agents, at skills, at a group folder
+// or a skill folder under skills, or at an agent file, to any target,
+// because the caller chose the path. A link with no target goes to
+// [Set.Errors]. The depth limit of the skills folder stops a link to a
+// folder above it.
 //
 // The support files of a skill stay inside the real folder of the
 // skill: a link out of it does not open. A skill then cannot show the
