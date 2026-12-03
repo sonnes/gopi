@@ -71,13 +71,15 @@ type clientInfo struct {
 }
 
 // threadParams are the parameters of thread/start, thread/resume, and
-// thread/fork. Only thread/resume and thread/fork have a ThreadID. Only
-// thread/fork has LastTurnID and ExcludeTurns.
+// thread/fork. Only thread/resume and thread/fork have a ThreadID and
+// ExcludeTurns. Only thread/fork has LastTurnID.
 type threadParams struct {
 	ThreadID string `json:"threadId,omitempty"`
 	// LastTurnID is the last turn of ThreadID that the fork keeps.
 	LastTurnID string `json:"lastTurnId,omitempty"`
-	// ExcludeTurns leaves the turns out of the result of thread/fork.
+	// ExcludeTurns leaves the turns out of the result. The agent does not
+	// read them, and the turns of a long thread can be more than the
+	// longest line that the agent reads.
 	ExcludeTurns bool `json:"excludeTurns,omitempty"`
 
 	Model                 string         `json:"model,omitempty"`

@@ -424,6 +424,7 @@ func (a *Agent) connect(ctx context.Context, cfg config) (*conn, string, error) 
 func (a *Agent) open(cfg config, threadID string, roles map[string]any) (method string, params threadParams, forked bool, err error) {
 	params = a.threadParams(cfg, threadID, roles)
 	if threadID != "" {
+		params.ExcludeTurns = true
 		return "thread/resume", params, false, nil
 	}
 	fork, ok, err := resume.Fork(a.core.Log(), cliName)
