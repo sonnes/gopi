@@ -1,4 +1,5 @@
 ---
+import { Image } from "astro:assets";
 import wordmark from "../assets/gopi-wordmark.png";
 import mark from "../assets/gopi-mark-light.svg";
 import "../styles/tokens.css";
@@ -52,7 +53,7 @@ const cover = new URL(`${base.replace(/\/$/, "")}/og.png`, Astro.site).href;
       <div class="site-nav-inner">
         <a class="brand" href={base}>
           <img class="brand-mark" src={mark.src} alt="" width="36" height="36" />
-          <img class="wordmark" src={wordmark.src} alt="gopi" width={wordmark.width} height={wordmark.height} />
+          <Image class="wordmark" src={wordmark} alt="gopi" width={176} />
         </a>
         <nav class="site-nav-links">
           <a href={docs}>Documentation</a>
@@ -111,6 +112,18 @@ const cover = new URL(`${base.replace(/\/$/, "")}/og.png`, Astro.site).href;
         root.dataset.theme = next;
         localStorage.setItem("starlight-theme", next);
       });
+
+      // A code window that hides code at the right fades at that edge,
+      // until the reader scrolls to the end.
+      const blocks = document.querySelectorAll(".win pre");
+      const mark = (pre) =>
+        pre.toggleAttribute("data-more", pre.scrollWidth - pre.clientWidth - pre.scrollLeft > 1);
+      const sizes = new ResizeObserver((entries) => entries.forEach((e) => mark(e.target)));
+      for (const pre of blocks) {
+        sizes.observe(pre);
+        pre.addEventListener("scroll", () => mark(pre), { passive: true });
+      }
+      document.fonts?.ready.then(() => blocks.forEach(mark));
     </script>
   </body>
 </html>

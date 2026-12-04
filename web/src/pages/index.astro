@@ -1,4 +1,5 @@
 ---
+import { Image } from "astro:assets";
 import wordmark from "../assets/agent-gopi-wordmark.png";
 import gopi from "../assets/agent-gopi.png";
 import Landing from "../layouts/Landing.astro";
@@ -298,9 +299,14 @@ const waysOut = [
           <a class="more" href={`${docs}session/`}>Read about sessions</a>
         </p>
 
+        <div class="win install">
+          <pre tabindex="0" aria-label="Install command"><code>go get github.com/sonnes/gopi</code></pre>
+        </div>
+        <p class="label install-note">needs Go 1.27 or later</p>
+
         <ul class="proof">
           <li><b>6</b><span>layers, use any one</span></li>
-          <li><b>6</b><span>providers, or your own</span></li>
+          <li><b>{providers.filter((p) => p[1] === "provider").length}</b><span>providers, or your own</span></li>
           <li><b>1</b><span>binary</span></li>
         </ul>
       </div>
@@ -323,8 +329,9 @@ const waysOut = [
           of your program.
         </p>
         <p>
-          Each session keeps its log in your store. A step that a deploy stopped can
-          continue from its last message, and the steps before it keep their answers.
+          Each session keeps its log in your store. A run with no input continues a step
+          that a deploy stopped, from its last message. The answer of each earlier step
+          stays in its log.
         </p>
         <a class="more" href={`${docs}agent/`}>Read about agents</a>
       </div>
@@ -494,7 +501,7 @@ const waysOut = [
                   <path class="slab-top" d="M140 2 L278 70 L140 139 L2 70 Z" />
                 </svg>
                 <span class="stack-name">
-                  {l.pkg}
+                  <span class="stack-title">{l.pkg}</span>
                   <span class="stack-nouns">
                     {guide[l.id].nouns.map((n, i, all) => (
                       <>
@@ -550,7 +557,7 @@ const waysOut = [
           runs on another model. The code around it stays the same.
         </p>
         <p>
-          A provider serves the model calls of the loop in your process. Six ship with
+          A provider serves the model calls of the loop in your process. Seven ship with
           gopi, and openaichat reaches any server with a Chat Completions API. A provider
           of your own fits the same interface.
         </p>
@@ -610,9 +617,9 @@ const waysOut = [
   <section class="row agent-band" id="agent-gopi">
     <div class="row-inner">
       <div class="cell cell--words agent-id">
-        <img class="agent-wordmark" src={wordmark.src} alt="agent gopi" width={wordmark.width} height={wordmark.height} loading="lazy" />
+        <Image class="agent-wordmark" src={wordmark} alt="agent gopi" width={640} loading="lazy" />
         <figure class="agent-portrait">
-          <img src={gopi.src} alt="Agent Gopi, a golden gopher in a cream trench coat, with sunglasses and a coral tie." width={gopi.width} height={gopi.height} loading="lazy" />
+          <Image src={gopi} alt="Agent Gopi, a golden gopher in a cream trench coat, with sunglasses and a coral tie." width={520} loading="lazy" />
           <figcaption class="label"><span>agent gopi</span><span>001 / undercover</span></figcaption>
         </figure>
       </div>
@@ -684,6 +691,24 @@ const waysOut = [
       ];
       for (const t of targets) t.caret = Object.assign(document.createElement("span"), { className: "caret" });
 
+      // Each window that has a typing spec gets a pause button in its
+      // tab. One state holds for all of them.
+      let paused = false;
+      const windows = new Set(targets.map((t) => (t.el ?? fig).closest(".win")));
+      const buttons = [...windows].map((win) => {
+        const button = Object.assign(document.createElement("button"), { type: "button", className: "win-pause", textContent: "pause" });
+        button.setAttribute("aria-label", "Pause the model specs");
+        button.addEventListener("click", () => {
+          paused = !paused;
+          for (const b of buttons) {
+            b.textContent = paused ? "play" : "pause";
+            b.setAttribute("aria-label", `${paused ? "Play" : "Pause"} the model specs`);
+          }
+        });
+        win.querySelector(".win-tab").append(button);
+        return button;
+      });
+
       const DELETE_MS = 22;
       const TYPE_MS = 45;
       const CYCLE_MS = 5000;
@@ -730,7 +755,7 @@ const waysOut = [
         let i = 0;
         for (;;) {
           await sleep(CYCLE_MS);
-          if (document.hidden) continue;
+          if (paused || document.hidden) continue;
           const from = cycle[i];
           i = (i + 1) % cycle.length;
           await Promise.all(targets.map((t) => retype(t, from, cycle[i])));

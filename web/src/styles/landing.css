@@ -247,8 +247,46 @@ h2 {
   border-bottom: 1px solid var(--line);
   background: var(--panel);
   white-space: pre;
+  flex-wrap: wrap;
+}
+.win-note {
+  margin-left: auto;
+}
+.win-pause {
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.win-tab > :first-child:not(.win-pause) {
+  margin-right: auto;
+}
+.win pre[data-more] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 3rem), transparent);
+}
+.win pre[data-more]:focus-visible {
+  mask-image: none;
+}
+/* The copy of a typed spec is for a screen reader. A selection leaves
+   it out, so copied code has one spec. */
+.win code .sr-only {
+  user-select: none;
+}
+/* The install command of the hero. */
+.install {
+  max-width: var(--measure);
+  margin-top: 1.5rem;
+}
+.cell--words p.install-note {
+  margin: 0.5rem 0 0;
 }
 .win pre {
+  /* Holds the copy for a screen reader, so it does not widen the page. */
+  position: relative;
   margin: 0;
   padding: 1rem 1.1rem;
   font-family: var(--font-mono);
@@ -679,7 +717,14 @@ h2 {
   font-size: 0.9rem;
   line-height: 1.4rem;
   white-space: nowrap;
+  /* A name that is not picked is blue: the reader can click it. */
+  color: var(--link);
   transition: color 0.2s, transform 0.3s ease;
+}
+.stack-title {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 /* The nouns of the layer, in one muted line under its name. */
 .stack-nouns {
@@ -703,8 +748,8 @@ h2 {
   width: 1.1rem;
   border-top: 1px solid var(--line-strong);
 }
-.stack-bar:hover {
-  color: var(--text);
+.stack-bar:hover .stack-title {
+  text-decoration-thickness: 2px;
 }
 /* Every note takes the same cell, so the figure keeps the height of the
    tallest note when the reader picks another layer. Only the picked
@@ -850,6 +895,22 @@ h2 {
 }
 .stack-bar .stack-name {
   transform: translateX(var(--out));
+}
+#layer-host:checked ~ .stack-bars .stack-bar--host .stack-name,
+#layer-harness:checked ~ .stack-bars .stack-bar--harness .stack-name,
+#layer-agent:checked ~ .stack-bars .stack-bar--agent .stack-name,
+#layer-session:checked ~ .stack-bars .stack-bar--session .stack-name,
+#layer-tool:checked ~ .stack-bars .stack-bar--tool .stack-name,
+#layer-ai:checked ~ .stack-bars .stack-bar--ai .stack-name {
+  color: var(--text);
+}
+#layer-host:checked ~ .stack-bars .stack-bar--host .stack-title,
+#layer-harness:checked ~ .stack-bars .stack-bar--harness .stack-title,
+#layer-agent:checked ~ .stack-bars .stack-bar--agent .stack-title,
+#layer-session:checked ~ .stack-bars .stack-bar--session .stack-title,
+#layer-tool:checked ~ .stack-bars .stack-bar--tool .stack-title,
+#layer-ai:checked ~ .stack-bars .stack-bar--ai .stack-title {
+  text-decoration: none;
 }
 .stack-bar:hover .slab {
   transform: translate(var(--out), calc(var(--out) * -0.5 - 4px));

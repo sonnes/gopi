@@ -324,21 +324,38 @@ body {
   color: var(--link);
 }
 
-/* The nav does not wrap and does not scroll, so links drop out of it as
-   the window narrows. Home and the docs are the two that stay. */
+/* The nav does not wrap and does not scroll, so it tightens as the
+   window narrows. */
 @media (max-width: 62rem) {
   :root {
     --split: minmax(0, 1fr);
     --shell-pad: 1.15rem;
     --band: 3rem;
   }
-  .site-nav-links a:nth-child(n + 4) {
-    display: none;
-  }
 }
 
 @media (max-width: 40rem) {
-  .site-nav-links a:nth-child(n + 2) {
+  .site-nav-inner {
+    gap: 0.5rem;
+  }
+  .brand-mark {
+    display: none;
+  }
+  .wordmark {
+    width: 76px;
+  }
+  .site-nav-links {
+    gap: 0;
+  }
+  .site-nav-links a {
+    padding-inline: 0.35rem;
+  }
+}
+
+/* On the narrowest phones, the API link does not fit. The docs link to
+   GoDoc. */
+@media (max-width: 22.5rem) {
+  .site-nav-links a:nth-child(2) {
     display: none;
   }
 }

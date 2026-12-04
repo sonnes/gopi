@@ -11,9 +11,15 @@ interface Props {
 }
 
 const { path, caption, code } = Astro.props;
+// A snippet drops its error checks. The tab says so when the code has an
+// err that the dropped check read.
+const omitted = /\berr :?=/.test(code);
 ---
 
 <div class="win">
-  <div class="win-tab">{caption ? `${path}  ·  ${caption}` : path}</div>
-  <pre><code set:html={highlight(code.trim())} /></pre>
+  <div class="win-tab">
+    <span>{caption ? `${path}  ·  ${caption}` : path}</span>
+    {omitted && <span class="win-note">error checks omitted</span>}
+  </div>
+  <pre tabindex="0" aria-label={`Code of ${path}`}><code set:html={highlight(code.trim())} /></pre>
 </div>

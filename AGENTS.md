@@ -13,6 +13,14 @@ gopi is a Go SDK for building AI agents.
 - `examples/` - the programs of the site pages, and the code of the landing page in `examples/landing/`. It is its own module, and `make test` builds it.
 - `.claude/rules/` - path-scoped rules for Go code, tests, `docs/`, and the site pages
 
+## Impeccable
+
+The Impeccable design skill keeps its data for this repo in these places. Git ignores `PRODUCT.md` and `.impeccable/`.
+
+- `PRODUCT.md` - the product facts
+- `web/DESIGN.md` - the design system of the site
+- `web/.impeccable/` - the config and the critique reports
+
 <important if="you need to run commands to build, test, lint, or tidy the code">
 Use the `make` targets. Do not call `go test`, `go build`, `go vet`, or `golangci-lint` directly.
 

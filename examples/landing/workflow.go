@@ -27,7 +27,9 @@ func IssueToFix(
 	if err != nil {
 		return err
 	}
-	plan, err := triage.Run(ctx, session.Text("Name the files that issue 4812 needs.")).Wait()
+	plan, err := triage.Run(ctx,
+		session.Text("Name the files that issue 4812 needs."),
+	).Wait()
 	if err != nil {
 		return err
 	}
@@ -40,7 +42,9 @@ func IssueToFix(
 	if err != nil {
 		return err
 	}
-	_, err = fix.Run(ctx, session.Text("Fix issue 4812 in these files: "+files)).Wait()
+	_, err = fix.Run(ctx,
+		session.Text("Fix issue 4812 in these files: "+files),
+	).Wait()
 	// end
 	return err
 }

@@ -116,12 +116,15 @@ func Events(h *host.Host) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		out := http.NewResponseController(w)
 		for e, err := range events {
 			if err != nil {
 				return
 			}
 			data, _ := json.Marshal(e)
 			fmt.Fprintf(w, "data: %s\n\n", data)
+			out.Flush()
 		}
 	}
 	// end

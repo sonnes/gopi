@@ -189,7 +189,9 @@ The layouts differ in their treatment of code blocks and fills:
 
 On the landing page, code sits in a window in the style of xdb.dev: a white
 sheet on a hairline, and a tab bar in the panel tint with the file name and what
-the snippet shows. The code is ink, a comment is grey, and a string is rose.
+the snippet shows. The tab also says when the snippet omits its error
+checks. A window that types model specs has a pause button in its tab. A
+window that hides code at the right fades at that edge. The code is ink, a comment is grey, and a string is rose.
 `src/highlight.mjs` colours it. In the docs, code interrupts prose and uses a
 frame with `--r-xl`.
 
@@ -212,7 +214,8 @@ click.
 The layers figure is an exploded isometric stack of slabs, one for each
 layer, in the layer hues. The name of each layer sits beside its slab, with
 its nouns in one muted line under the name. The picked slab slides out of
-the stack. Where the column is narrow, the slabs are smaller, so the names
+the stack. The name of a layer that is not picked is blue and underlined,
+because the reader can click it. Where the column is narrow, the slabs are smaller, so the names
 keep their lines.
 
 The note of a layer builds a mental model of the layer. It lists what to

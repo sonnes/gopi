@@ -4,7 +4,8 @@ The site uses Astro and Starlight. The landing page has its own layout. Its code
 `../examples/landing/`. `src/snippet.mjs` shows the lines between a
 `// snippet:<name>` comment and its `// end` comment, so the Go toolchain
 builds each line that the page shows. A snippet drops its error checks, so
-each preview shows the calls that create and customize an agent.
+each preview shows the calls that create and customize an agent. The code
+window says that the checks are omitted.
 
 The events figure comes from a real run.
 `make site-demo` builds `../examples/landing/demo`, a durable agent on a
