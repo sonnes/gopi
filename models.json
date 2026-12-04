@@ -160,6 +160,75 @@
       }
     ]
   },
+  "antigravity": {
+    "default": "gemini-4-hydrogen",
+    "models": [
+      {
+        "id": "claude-opus-5-5",
+        "name": "Claude Opus 5.5",
+        "reasoning": true,
+        "thinking_levels": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      {
+        "id": "claude-sonnet-5-5",
+        "name": "Claude Sonnet 5.5",
+        "reasoning": true,
+        "thinking_levels": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      {
+        "id": "gemini-4-carbon",
+        "name": "Gemini 4 Carbon",
+        "reasoning": true,
+        "thinking_levels": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      {
+        "id": "gemini-4-hydrogen",
+        "name": "Gemini 4 Hydrogen",
+        "reasoning": true,
+        "thinking_levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ]
+      },
+      {
+        "id": "gemini-4-neon",
+        "name": "Gemini 4 Neon",
+        "reasoning": true,
+        "thinking_levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ]
+      },
+      {
+        "id": "gemini-pro-orchestrator",
+        "name": "Orchestrator (Carbon)"
+      },
+      {
+        "id": "gemini-pro-orchestrator-argon",
+        "name": "Orchestrator (Argon)"
+      },
+      {
+        "id": "gemini-pro-orchestrator-neon",
+        "name": "Orchestrator (Neon)"
+      }
+    ]
+  },
   "chatgpt": {
     "default": "gpt-6.1-sol",
     "models": [

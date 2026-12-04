@@ -33,6 +33,7 @@ flowchart TD
 - A bare model ID resolves only when one provider registered it, because a silent choice can send a call to the wrong account.
 - The models of the drivers are separate from the models of the providers, because a driver cannot serve a call to a model. A CLI and its model API often share a model ID, and each keeps its own metadata.
 - A driver is one more capability, so one spec names both the kind of agent and its model, such as `claude-code/claude-opus-5-5`.
+- The model file keeps one ID for each model of a driver, also when its CLI lists one ID for each effort, as agy does. The effort of the config picks the level, so a spec such as `antigravity/gemini-4-hydrogen` takes each effort.
 - Detection is in the detectors, not in the provider packages, so one credential serves two IDs, such as `openai` and `openaichat`.
 - `pkg/catalog/env` is its own module, because it imports each provider module. A program that registers its own providers then downloads no SDK of a provider.
 - `FetchModels` merges a model list into the registered models, field by field. A zero field keeps the registered value, because the OpenAI API lists only IDs. The registered prices stay, because a person checks them in the [model file](model-data.md).

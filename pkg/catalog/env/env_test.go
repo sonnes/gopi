@@ -292,13 +292,22 @@ func TestDriverDetectors(t *testing.T) {
 			wantSpecs: []string{"claude-code/opus"},
 		},
 		{
-			name: "both, in chain order",
-			path: []string{"codex", "claude"},
+			name: "agy",
+			path: []string{"agy"},
+			want: []catalog.Detection{
+				{Provider: "antigravity", Source: "agy on PATH"},
+			},
+			wantSpecs: []string{"antigravity/gemini-4-hydrogen"},
+		},
+		{
+			name: "all, in chain order",
+			path: []string{"agy", "codex", "claude"},
 			want: []catalog.Detection{
 				{Provider: "claude-code", Source: "claude on PATH"},
 				{Provider: "codex", Source: "codex on PATH"},
+				{Provider: "antigravity", Source: "agy on PATH"},
 			},
-			wantSpecs: []string{"claude-code/opus", "codex/gpt-6.1-sol"},
+			wantSpecs: []string{"claude-code/opus", "codex/gpt-6.1-sol", "antigravity/gemini-4-hydrogen"},
 		},
 	}
 	for _, tt := range tests {

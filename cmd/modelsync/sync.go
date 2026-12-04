@@ -36,6 +36,14 @@ type source struct {
 	// tools. It is for a list that holds models that are not for chat,
 	// such as the list of OpenAI.
 	DevAdmits bool
+	// Group changes the list before the merge, or is nil. It is for a
+	// list with one ID for each model and effort, such as the list of
+	// agy.
+	Group func([]ai.Model) []ai.Model
+	// Default is the default of a driver, or empty. If it is set, it
+	// replaces the first model of the list as the default. It is for a
+	// CLI whose current model depends on the account.
+	Default string
 }
 
 // syncFile returns f with the models of each source merged in, and a
@@ -91,6 +99,9 @@ func syncEntry(
 		lines = append(lines, fmt.Sprintf("%s: the list failed: %v", s.ID, err))
 	} else {
 		listed = l
+		if s.Group != nil {
+			listed = s.Group(listed)
+		}
 		lines = append(lines, mergeList(byID, listed, s, dp, prune)...)
 	}
 
@@ -130,9 +141,14 @@ func syncEntry(
 	}
 	// The list of a CLI puts its default first. A provider list has no
 	// default, so a person sets the default of a provider.
-	if s.Driver && len(listed) > 0 && listed[0].ID != e.Default {
+	listDefault := s.Driver && s.Default == "" && len(listed) > 0 && listed[0].ID != e.Default
+	if listDefault {
 		e.Default = listed[0].ID
 		lines = append(lines, fmt.Sprintf("%s: the default is now %s, the default of its list", s.ID, e.Default))
+	}
+	if s.Default != "" && s.Default != e.Default {
+		e.Default = s.Default
+		lines = append(lines, fmt.Sprintf("%s: the default is now %s, the default of its rule", s.ID, e.Default))
 	}
 	if _, ok := byID[e.Default]; !ok && len(e.Models) > 0 {
 		e.Default = e.Models[0].ID

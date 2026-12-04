@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	github.com/sonnes/gopi v0.0.4
+	github.com/sonnes/gopi/pkg/agent/agy v0.0.0-00010101000000-000000000000
 	github.com/sonnes/gopi/pkg/ai/anthropic v0.0.4
 	github.com/sonnes/gopi/pkg/ai/elevenlabs v0.0.4
 	github.com/sonnes/gopi/pkg/ai/fal v0.0.4
@@ -40,6 +41,7 @@ require (
 	github.com/pmezard/go-difflib v1.0.0 // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
+	github.com/sonnes/gopi/pkg/agent/acp v0.0.0-00010101000000-000000000000 // indirect
 	github.com/standard-webhooks/standard-webhooks/libraries v0.0.1 // indirect
 	github.com/tidwall/gjson v1.19.0 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
@@ -65,6 +67,8 @@ require (
 // A program that requires this module ignores it.
 replace (
 	github.com/sonnes/gopi => ../../..
+	github.com/sonnes/gopi/pkg/agent/acp => ../../agent/acp
+	github.com/sonnes/gopi/pkg/agent/agy => ../../agent/agy
 	github.com/sonnes/gopi/pkg/ai/anthropic => ../../ai/anthropic
 	github.com/sonnes/gopi/pkg/ai/elevenlabs => ../../ai/elevenlabs
 	github.com/sonnes/gopi/pkg/ai/fal => ../../ai/fal

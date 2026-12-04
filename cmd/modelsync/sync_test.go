@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -237,9 +238,10 @@ func TestAllSources(t *testing.T) {
 	for _, s := range got {
 		ids = append(ids, s.ID)
 	}
-	assert.Equal(t, []string{"anthropic", "openai", "openrouter", "fireworks", "gemini", "elevenlabs", "fal", "higgsfield", "claude-code", "codex"}, ids)
+	assert.Equal(t, []string{"anthropic", "openai", "openrouter", "fireworks", "gemini", "elevenlabs", "fal", "higgsfield", "claude-code", "codex", "antigravity"}, ids)
+	drivers := []string{"claude-code", "codex", "antigravity"}
 	for _, s := range got {
-		assert.Equal(t, s.ID == "claude-code" || s.ID == "codex", s.Driver, s.ID)
+		assert.Equal(t, slices.Contains(drivers, s.ID), s.Driver, s.ID)
 		assert.True(t, s.List != nil || s.Skip != "", "%s has a list or a reason to skip it", s.ID)
 	}
 }
@@ -268,6 +270,69 @@ func TestSync_Driver(t *testing.T) {
 	assert.Equal(t, "b", got["cli"].Default, "the first model of the list of a CLI is its default")
 	assert.Equal(t, more, got["cli"].Models[1].ThinkingLevels, "the levels of the CLI replace the levels of the file")
 	assert.Contains(t, report, "cli: the default is now b, the default of its list")
+}
+
+func TestSync_DriverDefault(t *testing.T) {
+	src := source{
+		ID:      "cli",
+		Driver:  true,
+		Default: "a",
+		List: lists(nil,
+			ai.Model{ID: "b"},
+			ai.Model{ID: "a"},
+		),
+	}
+
+	got, _ := syncFile(context.Background(), nil, []source{src}, nil, false)
+
+	assert.Equal(t, "a", got["cli"].Default, "the Default of the rule wins over the list")
+}
+
+func TestBaseModels(t *testing.T) {
+	listed := []ai.Model{
+		{ID: "gemini-4-neon-high", Name: "Gemini 4 Neon (High)"},
+		{ID: "gemini-4-neon-low", Name: "Gemini 4 Neon (Low)"},
+		{ID: "gemini-4-hydrogen-xhigh", Name: "Gemini 4 Hydrogen (XHigh)"},
+		{ID: "gemini-pro-orchestrator", Name: "Gemini Pro Orchestrator"},
+		{ID: "gemini-4-hydrogen-medium", Name: "Gemini 4 Hydrogen (Medium)"},
+	}
+
+	got := baseModels(listed)
+
+	want := []ai.Model{
+		{
+			ID:             "gemini-4-neon",
+			Name:           "Gemini 4 Neon",
+			Reasoning:      true,
+			ThinkingLevels: []ai.ThinkingLevel{ai.ThinkingLow, ai.ThinkingHigh},
+		},
+		{
+			ID:             "gemini-4-hydrogen",
+			Name:           "Gemini 4 Hydrogen",
+			Reasoning:      true,
+			ThinkingLevels: []ai.ThinkingLevel{ai.ThinkingMedium, ai.ThinkingXHigh},
+		},
+		{ID: "gemini-pro-orchestrator", Name: "Gemini Pro Orchestrator"},
+	}
+	assert.Equal(t, want, got)
+}
+
+func TestSync_Group(t *testing.T) {
+	src := source{
+		ID:     "cli",
+		Driver: true,
+		List: lists(nil,
+			ai.Model{ID: "m-high"},
+			ai.Model{ID: "m-low"},
+		),
+		Group: baseModels,
+	}
+
+	got, _ := syncFile(context.Background(), nil, []source{src}, nil, false)
+
+	require.Len(t, got["cli"].Models, 1)
+	assert.Equal(t, "m", got["cli"].Models[0].ID)
+	assert.Equal(t, "m", got["cli"].Default)
 }
 
 func TestSync_PruneEmptyList(t *testing.T) {

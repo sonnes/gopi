@@ -24,6 +24,7 @@ import (
 	"os/exec"
 
 	"github.com/sonnes/gopi/pkg/agent"
+	"github.com/sonnes/gopi/pkg/agent/agy"
 	"github.com/sonnes/gopi/pkg/agent/claude"
 	"github.com/sonnes/gopi/pkg/agent/codex"
 	"github.com/sonnes/gopi/pkg/ai/anthropic"
@@ -175,6 +176,7 @@ func Detectors(file catalog.ModelFile) []catalog.Detector {
 //
 //   - claude-code, if claude is on the PATH.
 //   - codex, if codex is on the PATH.
+//   - antigravity, if agy is on the PATH.
 //
 // A detector does not start the CLI, so it does not know if the CLI is
 // logged in. Call [catalog.Catalog.FetchDriverModels] to list the
@@ -201,6 +203,17 @@ func DriverDetectors(file catalog.ModelFile) []catalog.DriverDetector {
 					return nil, false
 				}
 				return codex.Driver(), true
+			},
+		},
+		{
+			Provider: "antigravity",
+			Source:   "agy on PATH",
+			Models:   file.Of("antigravity"),
+			Detect: func() (agent.Driver, bool) {
+				if _, err := exec.LookPath("agy"); err != nil {
+					return nil, false
+				}
+				return agy.Driver(), true
 			},
 		},
 	}

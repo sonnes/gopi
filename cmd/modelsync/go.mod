@@ -6,6 +6,8 @@ go 1.27
 // A program that requires this module ignores it.
 replace (
 	github.com/sonnes/gopi => ../..
+	github.com/sonnes/gopi/pkg/agent/acp => ../../pkg/agent/acp
+	github.com/sonnes/gopi/pkg/agent/agy => ../../pkg/agent/agy
 	github.com/sonnes/gopi/pkg/ai/anthropic => ../../pkg/ai/anthropic
 	github.com/sonnes/gopi/pkg/ai/elevenlabs => ../../pkg/ai/elevenlabs
 	github.com/sonnes/gopi/pkg/ai/fal => ../../pkg/ai/fal
@@ -48,6 +50,8 @@ require (
 	github.com/openai/openai-go/v3 v3.66.0 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
 	github.com/pmezard/go-difflib v1.0.0 // indirect
+	github.com/sonnes/gopi/pkg/agent/acp v0.0.0-00010101000000-000000000000 // indirect
+	github.com/sonnes/gopi/pkg/agent/agy v0.0.0-00010101000000-000000000000 // indirect
 	github.com/sonnes/gopi/pkg/ai/anthropic v0.0.4 // indirect
 	github.com/sonnes/gopi/pkg/ai/elevenlabs v0.0.4 // indirect
 	github.com/sonnes/gopi/pkg/ai/fireworks v0.0.4 // indirect

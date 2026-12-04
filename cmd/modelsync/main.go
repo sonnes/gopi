@@ -152,7 +152,82 @@ func rules() map[string]source {
 			Dev:       "google",
 			DevAdmits: true,
 		},
+		// agy lists one ID for each model and effort. models.json keeps
+		// the base ID, and Config.Effort sets the effort. The current
+		// model of agy depends on the account, so the default is a
+		// model that each tier has.
+		"antigravity": {
+			Group:   baseModels,
+			Default: "gemini-4-hydrogen",
+		},
 	}
+}
+
+// effortSuffixes are the efforts that agy puts at the end of a model
+// ID, in the order of [ai.ThinkingLevel].
+var effortSuffixes = []ai.ThinkingLevel{
+	ai.ThinkingLow,
+	ai.ThinkingMedium,
+	ai.ThinkingHigh,
+	ai.ThinkingXHigh,
+}
+
+// baseModels returns one model for each base ID of listed, in the order
+// of the first ID of each base. An ID that ends with "-" and an effort,
+// such as "gemini-4-neon-high", has the base "gemini-4-neon", and its
+// effort goes to the ThinkingLevels of the base. The name loses the
+// effort in parentheses, such as " (High)". An ID with no effort stays
+// as it is.
+func baseModels(listed []ai.Model) []ai.Model {
+	var out []ai.Model
+	index := make(map[string]int)
+	for _, m := range listed {
+		base, level, ok := cutEffort(m.ID)
+		if !ok {
+			index[m.ID] = len(out)
+			out = append(out, m)
+			continue
+		}
+		i, seen := index[base]
+		if !seen {
+			i = len(out)
+			index[base] = i
+			next := m
+			next.ID = base
+			next.Name = cutEffortName(m.Name)
+			next.Reasoning = true
+			next.ThinkingLevels = nil
+			out = append(out, next)
+		}
+		out[i].ThinkingLevels = append(out[i].ThinkingLevels, level)
+	}
+	for i := range out {
+		slices.SortFunc(out[i].ThinkingLevels, func(a, b ai.ThinkingLevel) int {
+			return slices.Index(effortSuffixes, a) - slices.Index(effortSuffixes, b)
+		})
+	}
+	return out
+}
+
+// cutEffort returns the base and the effort of id, and reports whether
+// id ends with "-" and an effort.
+func cutEffort(id string) (string, ai.ThinkingLevel, bool) {
+	for _, level := range effortSuffixes {
+		base, ok := strings.CutSuffix(id, "-"+string(level))
+		if ok {
+			return base, level, true
+		}
+	}
+	return id, "", false
+}
+
+// cutEffortName returns name with no effort in parentheses at its end.
+func cutEffortName(name string) string {
+	i := strings.LastIndex(name, " (")
+	if i < 0 || !strings.HasSuffix(name, ")") {
+		return name
+	}
+	return name[:i]
 }
 
 // allSources returns a source for each ID of the detectors of package
