@@ -228,17 +228,21 @@ func Workspace(root string, more ...string) []Option {
 	)
 }
 
+// ErrNoBackend is the error of [New] on an OS with no backend. It wraps
+// [errors.ErrUnsupported].
+var ErrNoBackend = fmt.Errorf("no backend for %s: %w", runtime.GOOS, errors.ErrUnsupported)
+
 // New returns the fence of the backend for this OS. On macOS, the fence
 // runs each command with sandbox-exec, and New runs a test command in
 // the fence first. A command in it can use only a short list of system
 // services, and a setuid program, such as ps, does not run. On another
-// OS, New returns an error that wraps [errors.ErrUnsupported].
+// OS, New returns an error that wraps [ErrNoBackend].
 func New(opts ...Option) (Fence, error) {
 	switch runtime.GOOS {
 	case "darwin":
 		return newSeatbelt(opts...)
 	default:
-		return nil, fmt.Errorf("fence: no backend for %s: %w", runtime.GOOS, errors.ErrUnsupported)
+		return nil, fmt.Errorf("fence: %w", ErrNoBackend)
 	}
 }
 

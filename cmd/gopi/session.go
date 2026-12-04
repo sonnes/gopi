@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/ai"
@@ -17,35 +18,48 @@ import (
 	"github.com/sonnes/gopi/pkg/permission"
 )
 
-// models is the catalog of gopi, with the detectors that filled it and
-// the providers that they found.
+// models is the catalog of gopi, with the detectors that filled it, the
+// providers that they found, and the drivers that they found.
 type models struct {
-	cat   *catalog.Catalog
-	ds    []catalog.Detector
-	found []catalog.Detection
+	cat     *catalog.Catalog
+	ds      []catalog.Detector
+	dds     []catalog.DriverDetector
+	found   []catalog.Detection
+	drivers []catalog.Detection
 }
 
-// newModels returns a catalog of the providers that ds find. If ds find
-// no provider, the error names each credential.
-func newModels(ds []catalog.Detector) (models, error) {
+// newModels returns a catalog of the providers that ds find and of the
+// drivers that dds find. If they find no provider and no driver, the
+// error names each credential and each CLI.
+func newModels(ds []catalog.Detector, dds ...catalog.DriverDetector) (models, error) {
 	cat := catalog.New()
 	found := cat.Detect(ds...)
-	if len(found) == 0 {
-		return models{}, fmt.Errorf("no provider: set %s", sources(ds))
+	drivers := cat.DetectDrivers(dds...)
+	if len(found) == 0 && len(drivers) == 0 {
+		return models{}, noProviderErr(ds, dds)
 	}
 	m := models{
-		cat:   cat,
-		ds:    ds,
-		found: found,
+		cat:     cat,
+		ds:      ds,
+		dds:     dds,
+		found:   found,
+		drivers: drivers,
 	}
 	return m, nil
 }
 
+// detected returns the providers and the drivers that m found.
+func (m models) detected() []catalog.Detection {
+	return slices.Concat(m.found, m.drivers)
+}
+
 // retry runs fn, which starts or changes a session. If fn fails because
 // the catalog does not know the model of the session, retry asks the
-// provider of the model for its models, and runs fn again. A provider
-// such as openrouter registers no models, so its models are known only
-// after a list. A bare model ID asks every provider.
+// provider or the driver of the model for its models, and runs fn
+// again. A provider such as openrouter registers no models, so its
+// models are known only after a list. A driver without models.json is
+// the same. A bare model ID asks every provider, and no driver, because
+// the list of a driver starts its CLI.
 func (m models) retry(ctx context.Context, fn func() error) error {
 	err := fn()
 	var unknown *catalog.UnknownModelError
@@ -53,7 +67,12 @@ func (m models) retry(ctx context.Context, fn func() error) error {
 		return err
 	}
 	spec := unknown.Spec
-	listErrs := fetchModels(ctx, m.cat, specProvider(spec, m.found, nil))
+	var listErrs []error
+	if unknown.Driver {
+		listErrs = fetchDriverModels(ctx, m.cat, unknown.Provider)
+	} else {
+		listErrs = fetchModels(ctx, m.cat, specProvider(spec, m.found, nil))
+	}
 	err = fn()
 	if err == nil {
 		return nil
@@ -79,13 +98,29 @@ func (m models) modelErr(spec string, err error, listErrs []error) error {
 	// The credential is the fix, so the error names it. The check comes
 	// after the lists, because a bare ID such as
 	// anthropic/claude-sonnet-5.5 can resolve to another provider.
-	if id := specProvider(spec, nil, m.ds); id != "" {
-		if perr := providerErr(m.ds, m.found, id); perr != nil {
+	if id := m.specOwner(spec); id != "" {
+		if perr := providerErr(m.ds, m.dds, m.detected(), id); perr != nil {
 			return fmt.Errorf("model %q: %w", spec, perr)
 		}
 	}
 	errs := append([]error{withHint(err)}, listErrs...)
 	return fmt.Errorf("model %q: %w", spec, errors.Join(errs...))
+}
+
+// specOwner returns the provider or the driver of spec if a detector
+// of m has it, or an empty string.
+func (m models) specOwner(spec string) string {
+	if id := specProvider(spec, nil, m.ds); id != "" {
+		return id
+	}
+	id, _, hasProvider := strings.Cut(spec, "/")
+	isDriver := slices.ContainsFunc(m.dds, func(d catalog.DriverDetector) bool {
+		return d.Provider == id
+	})
+	if hasProvider && isDriver {
+		return id
+	}
+	return ""
 }
 
 // openSession returns the session of o in h. If the store of h has the
@@ -135,7 +170,8 @@ func openSession(ctx context.Context, h *host.Host, o options, m models) (host.S
 
 // pickModel returns the model of a new session of o in dir: --model,
 // then the model of the agent file of --agent if it does not inherit,
-// then the first model of the first provider with models.
+// then the first model of the first provider with models, then the
+// first model of the first driver with models.
 func (m models) pickModel(ctx context.Context, h *host.Host, o options, dir string) (string, error) {
 	if o.model != "" {
 		return o.model, nil
@@ -153,9 +189,12 @@ func (m models) pickModel(ctx context.Context, h *host.Host, o options, dir stri
 	}
 	spec := defaultSpec(m.ds, m.found)
 	if spec == "" {
+		spec = defaultDriverSpec(m.dds, m.drivers)
+	}
+	if spec == "" {
 		return "", fmt.Errorf(
 			"no default model: give a spec with --model, such as %s/<model-id>",
-			m.found[0].Provider,
+			m.detected()[0].Provider,
 		)
 	}
 	return spec, nil

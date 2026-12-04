@@ -12,9 +12,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sonnes/gopi/internal/modelstest"
+	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/ai/openaichat"
 	"github.com/sonnes/gopi/pkg/catalog"
+	"github.com/sonnes/gopi/pkg/sandbox/fence"
+	"github.com/sonnes/gopi/pkg/session"
 )
 
 // lister is a text provider that lists its models, or fails. It counts
@@ -72,12 +75,51 @@ func countingDetector(id string, listed []ai.Model, err error, calls *int) catal
 	}
 }
 
+// listingDriver is a driver that lists its models, or fails. Its agent
+// is an [idleRunner].
+type listingDriver struct {
+	models []ai.Model
+	err    error
+}
+
+func (listingDriver) Start(context.Context, agent.Config) (agent.Runner, error) {
+	return idleRunner{log: session.New()}, nil
+}
+
+// idleRunner is the agent of a [listingDriver]. It runs nothing.
+type idleRunner struct{ log *session.Log }
+
+func (idleRunner) Run(context.Context, ...session.Entry) *agent.Stream { return nil }
+func (r idleRunner) Log() *session.Log                                 { return r.log }
+func (idleRunner) State() agent.State                                  { return agent.State{} }
+func (idleRunner) Compact(context.Context, string) *agent.Stream       { return nil }
+func (idleRunner) Close() error                                        { return nil }
+
+func (d listingDriver) ListModels(context.Context) ([]ai.Model, error) {
+	return d.models, d.err
+}
+
+// driverDetector returns a detector of the driver id with models. It
+// finds its CLI if found is true. Its driver lists listed.
+func driverDetector(id string, found bool, listed []ai.Model, models ...ai.Model) catalog.DriverDetector {
+	return catalog.DriverDetector{
+		Provider: id,
+		Source:   id + " on PATH",
+		Models:   models,
+		Detect: func() (agent.Driver, bool) {
+			return listingDriver{models: listed}, found
+		},
+	}
+}
+
 func TestFenceError(t *testing.T) {
-	err := fenceError(fmt.Errorf("sandbox: fence: no backend for linux: %w", errors.ErrUnsupported))
+	err := fenceError(fmt.Errorf("sandbox: %w", fence.ErrNoBackend))
 
 	require.ErrorIs(t, err, errors.ErrUnsupported)
 	assert.ErrorContains(t, err, "--fence=false")
 	assert.Equal(t, errors.New("boom"), fenceError(errors.New("boom")))
+	hook := fmt.Errorf("agy: a BeforeTool hook: %w", errors.ErrUnsupported)
+	assert.Equal(t, hook, fenceError(hook), "an error of a driver is not about the fence")
 }
 
 func TestSessionsDir(t *testing.T) {
@@ -148,6 +190,10 @@ func TestPrintModels(t *testing.T) {
 		countingDetector("broken", nil, errors.New("broken: 401 Unauthorized"), nil),
 		detector("missing", false, alpha),
 	}
+	drivers := []catalog.DriverDetector{
+		driverDetector("cli", true, []ai.Model{{ID: "listed"}}),
+		driverDetector("gone", false, nil),
+	}
 
 	tests := []struct {
 		name       string
@@ -157,8 +203,8 @@ func TestPrintModels(t *testing.T) {
 		wantErr    string
 	}{
 		{
-			name:       "every provider",
-			wantOut:    "a/alpha\nrouter/vendor/next\n",
+			name:       "every provider and driver",
+			wantOut:    "a/alpha\ncli/listed\nrouter/vendor/next\n",
 			wantErrOut: "gopi: broken: 401 Unauthorized\n",
 		},
 		{
@@ -167,21 +213,31 @@ func TestPrintModels(t *testing.T) {
 			wantOut:   "router/vendor/next\n",
 		},
 		{
+			name:      "one driver",
+			providers: []string{"cli"},
+			wantOut:   "cli/listed\n",
+		},
+		{
 			name:      "a provider with no credential",
 			providers: []string{"missing"},
 			wantErr:   `provider "missing" has no credential: set MISSING_KEY`,
 		},
 		{
+			name:      "a driver that gopi does not find",
+			providers: []string{"gone"},
+			wantErr:   `driver "gone" is not found: install gone on PATH`,
+		},
+		{
 			name:      "a provider that gopi does not know",
 			providers: []string{"nope"},
-			wantErr:   `no provider "nope": use one of a, broken, missing, router`,
+			wantErr:   `no provider "nope": use one of a, broken, cli, gone, missing, router`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var out, errOut strings.Builder
 
-			err := printModels(t.Context(), &out, &errOut, detectors, tt.providers)
+			err := printModels(t.Context(), &out, &errOut, detectors, drivers, tt.providers)
 
 			if tt.wantErr != "" {
 				require.EqualError(t, err, tt.wantErr)

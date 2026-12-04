@@ -41,13 +41,27 @@
 // and saves the account to that file. Then the chatgpt provider runs on
 // the ChatGPT plan of the account, with no API key. "gopi logout
 // chatgpt" revokes the token and removes it from the file.
+//
+// gopi also finds the drivers of agent CLIs, with the same package:
+// claude-code if claude is on the PATH, codex if codex is on the PATH,
+// and antigravity if agy is on the PATH. A spec of a driver, such as
+// claude-code/claude-opus-5-5, codex/gpt-6.1-sol, or
+// antigravity/gemini-4-hydrogen, runs the agent of the CLI instead of
+// the harness. The CLI runs its own loop and its own tools, so --tools,
+// --turns, and --fence do not apply to it. The approvals of the CLI ask
+// on the terminal. An answer "no" to agy ends the turn of the agent,
+// because the Antigravity CLI stops its turn when a call is rejected.
+// gopi needs a provider or a driver to start.
+//
 // --model names the model by its spec, such as
 // anthropic/claude-opus-5-5. If --model is unset, gopi uses the model
 // of the resumed session, then the model of the agent file, then the
-// first model of the first provider that it finds. If no provider
-// registered the model, gopi asks the provider of the spec for its
-// models once. A bare model ID asks every provider, so two providers
-// can list the ID, and gopi then asks for the full spec.
+// first model of the first provider that it finds, then the first
+// model of the first driver that it finds. If no provider registered
+// the model, gopi asks the provider of the spec for its models once. A
+// spec of a driver asks the CLI of the driver. A bare model ID asks
+// every provider and no driver, so two providers can list the ID, and
+// gopi then asks for the full spec.
 //
 // gopi reads the models of each provider from models.json: the path or
 // the URL in $GOPI_MODELS, or $GOPI_HOME/models.json, or
@@ -64,7 +78,9 @@
 // fails.
 //
 // "gopi models [provider...]" lists the spec of each model that
-// --model takes, with the models that each provider lists from its API.
+// --model takes, with the models that each provider lists from its API
+// and that each driver lists from its CLI. A name is a provider or a
+// driver, such as antigravity.
 //
 // With --mcp, gopi also starts the MCP servers of an mcp.json file, in
 // the format of Claude Code, and gives their tools to the agent. The
@@ -87,10 +103,12 @@ import (
 
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/catalog"
+	"github.com/sonnes/gopi/pkg/catalog/env"
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/harness"
 	"github.com/sonnes/gopi/pkg/host"
 	"github.com/sonnes/gopi/pkg/permission"
+	"github.com/sonnes/gopi/pkg/sandbox/fence"
 	storefs "github.com/sonnes/gopi/pkg/store/fs"
 	"github.com/sonnes/gopi/pkg/tool"
 	"github.com/sonnes/gopi/pkg/tool/askquestion"
@@ -257,7 +275,8 @@ func rootCommand() *cli.Command {
 }
 
 func run(ctx context.Context, o options, args []string) error {
-	m, err := newModels(homeDetectors(loadModels(ctx, os.Stderr, os.Getenv)))
+	file := loadModels(ctx, os.Stderr, os.Getenv)
+	m, err := newModels(homeDetectors(file), env.DriverDetectors(file)...)
 	if err != nil {
 		return err
 	}
@@ -402,6 +421,18 @@ func fetchModels(ctx context.Context, cat *catalog.Catalog, id string) []error {
 	return errs
 }
 
+// fetchDriverModels asks the driver id of cat for its models. It
+// returns the error of the list, if it failed.
+func fetchDriverModels(ctx context.Context, cat *catalog.Catalog, id string) []error {
+	var errs []error
+	for _, r := range cat.FetchDriverModels(ctx, id) {
+		if r.Err != nil {
+			errs = append(errs, r.Err)
+		}
+	}
+	return errs
+}
+
 // defaultSpec returns the spec of the first model of the first provider
 // in found that has models, or an empty string. The models of a
 // detection come from the first detector in ds with its provider and
@@ -418,14 +449,60 @@ func defaultSpec(ds []catalog.Detector, found []catalog.Detection) string {
 	return ""
 }
 
+// defaultDriverSpec returns the spec of the first model of the first
+// driver in found that has models, or an empty string. The models of a
+// detection come from the first detector in dds with its driver and its
+// source.
+func defaultDriverSpec(dds []catalog.DriverDetector, found []catalog.Detection) string {
+	for _, f := range found {
+		i := slices.IndexFunc(dds, func(d catalog.DriverDetector) bool {
+			return d.Provider == f.Provider && d.Source == f.Source
+		})
+		if i >= 0 && len(dds[i].Models) > 0 {
+			return f.Provider + "/" + dds[i].Models[0].ID
+		}
+	}
+	return ""
+}
+
+// noProviderErr returns the error of a CLI that found no provider and
+// no driver. It names each credential of ds and each CLI of dds.
+func noProviderErr(ds []catalog.Detector, dds []catalog.DriverDetector) error {
+	msg := "no provider: set " + sources(ds)
+	if len(dds) > 0 {
+		msg += ", or install " + driverSources(dds)
+	}
+	return errors.New(msg)
+}
+
 // sources returns the credential source of each detector in ds, once,
 // in order, as a list for a person to read: "A", "A or B", or
 // "A, B, or C".
 func sources(ds []catalog.Detector) string {
 	var names []string
 	for _, d := range ds {
-		if !slices.Contains(names, d.Source) {
-			names = append(names, d.Source)
+		names = append(names, d.Source)
+	}
+	return orList(names)
+}
+
+// driverSources returns the source of each detector in dds as
+// [sources] does.
+func driverSources(dds []catalog.DriverDetector) string {
+	var names []string
+	for _, d := range dds {
+		names = append(names, d.Source)
+	}
+	return orList(names)
+}
+
+// orList returns each name once, in order, as a list for a person to
+// read: "A", "A or B", or "A, B, or C". An empty list is "a credential".
+func orList(all []string) string {
+	var names []string
+	for _, n := range all {
+		if !slices.Contains(names, n) {
+			names = append(names, n)
 		}
 	}
 	switch len(names) {
@@ -492,9 +569,10 @@ func loadModels(ctx context.Context, errOut io.Writer, getenv func(string) strin
 }
 
 // fenceError explains an error of a fence that has no backend on this
-// OS, and names the flag that runs the tools without one.
+// OS, and names the flag that runs the tools without one. Another error
+// stays as it is.
 func fenceError(err error) error {
-	if errors.Is(err, errors.ErrUnsupported) {
+	if errors.Is(err, fence.ErrNoBackend) {
 		return fmt.Errorf("%w: the fence runs only on macOS. Run gopi with --fence=false to run the tools without a sandbox", err)
 	}
 	return err

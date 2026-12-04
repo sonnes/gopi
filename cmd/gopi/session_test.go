@@ -47,12 +47,50 @@ func writeAgent(t *testing.T, dir, name, front string) {
 }
 
 func TestNewModels(t *testing.T) {
-	_, err := newModels([]catalog.Detector{
-		detector("a", false),
-		detector("b", false),
-	})
+	tests := []struct {
+		name        string
+		drivers     []catalog.DriverDetector
+		wantDrivers []string
+		wantErr     string
+	}{
+		{
+			name:    "no provider and no driver",
+			wantErr: "no provider: set A_KEY or B_KEY",
+		},
+		{
+			name: "no provider and no driver that is found",
+			drivers: []catalog.DriverDetector{
+				driverDetector("cli", false, nil),
+				driverDetector("other", false, nil),
+			},
+			wantErr: "no provider: set A_KEY or B_KEY, or install cli on PATH or other on PATH",
+		},
+		{
+			name: "a driver with no provider",
+			drivers: []catalog.DriverDetector{
+				driverDetector("cli", true, nil, ai.Model{ID: "one"}),
+				driverDetector("other", false, nil),
+			},
+			wantDrivers: []string{"cli/one"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ds := []catalog.Detector{
+				detector("a", false),
+				detector("b", false),
+			}
 
-	require.EqualError(t, err, "no provider: set A_KEY or B_KEY")
+			m, err := newModels(ds, tt.drivers...)
+
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantDrivers, m.cat.DriverSpecs())
+		})
+	}
 }
 
 func TestOpenSession(t *testing.T) {
@@ -66,6 +104,7 @@ func TestOpenSession(t *testing.T) {
 		agents    map[string]string
 		inProject bool
 		detectors []catalog.Detector
+		drivers   []catalog.DriverDetector
 		wantSpec  string
 		wantModel ai.Model
 		wantErr   string
@@ -239,6 +278,63 @@ func TestOpenSession(t *testing.T) {
 			wantModel: one,
 		},
 		{
+			name: "no provider gives the first model of the first driver",
+			detectors: []catalog.Detector{
+				detector("a", false, one),
+			},
+			drivers: []catalog.DriverDetector{
+				driverDetector("gone", false, nil, two),
+				driverDetector("cli", true, nil, one, two),
+			},
+			wantSpec:  "cli/one",
+			wantModel: one,
+		},
+		{
+			name: "a provider wins over a driver for the default",
+			detectors: []catalog.Detector{
+				detector("a", true, one),
+			},
+			drivers: []catalog.DriverDetector{
+				driverDetector("cli", true, nil, two),
+			},
+			wantSpec:  "a/one",
+			wantModel: one,
+		},
+		{
+			name: "a model that the driver lists",
+			opts: options{model: "cli/vendor/next"},
+			detectors: []catalog.Detector{
+				detector("a", true, one),
+			},
+			drivers: []catalog.DriverDetector{
+				driverDetector("cli", true, []ai.Model{next}),
+			},
+			wantSpec:  "cli/vendor/next",
+			wantModel: next,
+		},
+		{
+			name: "a model that the driver does not list",
+			opts: options{model: "cli/nope"},
+			detectors: []catalog.Detector{
+				detector("a", true, one),
+			},
+			drivers: []catalog.DriverDetector{
+				driverDetector("cli", true, []ai.Model{next}),
+			},
+			wantErr: `model "cli/nope": catalog: unknown model "cli/nope": driver "cli" has no model "nope": list the models with "gopi models cli"`,
+		},
+		{
+			name: "a spec of a driver that is not found",
+			opts: options{model: "cli/one"},
+			detectors: []catalog.Detector{
+				detector("a", true, one),
+			},
+			drivers: []catalog.DriverDetector{
+				driverDetector("cli", false, nil, one),
+			},
+			wantErr: `model "cli/one": driver "cli" is not found: install cli on PATH`,
+		},
+		{
 			name: "an agent file that no folder has",
 			opts: options{agent: "nobody"},
 			detectors: []catalog.Detector{
@@ -262,7 +358,7 @@ func TestOpenSession(t *testing.T) {
 			for name, front := range tt.agents {
 				writeAgent(t, defsDir, name, front)
 			}
-			m, err := newModels(tt.detectors)
+			m, err := newModels(tt.detectors, tt.drivers...)
 			require.NoError(t, err)
 			h := testHost(t, m, host.Defs(defs(o)))
 
@@ -274,9 +370,9 @@ func TestOpenSession(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantSpec, sess.Model)
-			got, err := m.cat.LanguageModel(sess.Model)
+			_, got, err := m.cat.Driver(sess.Model)
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantModel, got.Model)
+			assert.Equal(t, tt.wantModel, got)
 		})
 	}
 }
