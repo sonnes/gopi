@@ -19,7 +19,7 @@ import (
 )
 
 // testModel is the model of the recorded tests.
-var testModel = modelstest.Model("anthropic", "claude-sonnet-5")
+var testModel = modelstest.Model("anthropic", "claude-sonnet-5-5")
 
 // canonicalHost is the host in every fixture.
 const canonicalHost = "api.anthropic.com"
@@ -173,7 +173,7 @@ func TestThinking(t *testing.T) {
 	stream := p.StreamText(
 		t.Context(),
 		testModel,
-		[]ai.Message{ai.UserMessage("How many r's are in strawberry? Think it through.")},
+		[]ai.Message{ai.UserMessage("What is 36863 * 5279? Work it out step by step before you answer.")},
 		ai.Thinking(ai.ThinkingHigh),
 	)
 
@@ -197,7 +197,7 @@ func TestThinking(t *testing.T) {
 	}
 	require.NotEmpty(t, thinking)
 	assert.NotEmpty(t, thinking[0].Signature)
-	assert.Contains(t, msg.Text(), "3")
+	assert.Regexp(t, `194,?599,?777`, msg.Text())
 }
 
 func TestCacheReadUsage(t *testing.T) {

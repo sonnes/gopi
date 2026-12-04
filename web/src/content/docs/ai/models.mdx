@@ -11,7 +11,7 @@ An `ai.Model` holds an ID, a name, its limits, the kinds of input that it reads,
 <BindingEquation
   alt="An ai.Model holds an ID, a name, its limits, its capabilities, and its prices, and no credentials. An ai.TextProvider holds the credentials and the wire format. Together they make an ai.LanguageModel. It has StreamText."
   terms={[
-    { type: "ai.Model", fields: ["ID", "Name", "limits", "Pricing"], lacks: "no credentials", example: 'ai.Model{ID: "claude-sonnet-5"}' },
+    { type: "ai.Model", fields: ["ID", "Name", "limits", "Pricing"], lacks: "no credentials", example: 'ai.Model{ID: "claude-sonnet-5-5"}' },
     {
       type: "ai.TextProvider",
       fields: ["credentials", "wire format", "StreamText(...)"],
@@ -33,7 +33,7 @@ An `ai.Model` holds an ID, a name, its limits, the kinds of input that it reads,
 
 ```go
 model := ai.LanguageModel{
-	Model:    ai.Model{ID: "claude-sonnet-5"},
+	Model:    ai.Model{ID: "claude-sonnet-5-5"},
 	Provider: anthropic.New(),
 }
 ```
@@ -58,7 +58,7 @@ A catalog takes the models of the file. `env.Detectors(file)` registers the mode
 ```go
 c := catalog.New()
 c.Detect(env.Detectors(file)...)
-lm, err := c.LanguageModel("claude-sonnet-5")
+lm, err := c.LanguageModel("claude-sonnet-5-5")
 ```
 
 The gopi CLI reads the file from `$GOPI_MODELS`, a path or a URL. If `$GOPI_MODELS` is not set, it reads `$GOPI_HOME/models.json`. If `$GOPI_HOME` is not set, it reads `~/.gopi/models.json`. Without the file, a spec resolves after the CLI asks the provider for its models.
@@ -84,7 +84,7 @@ The binding is a struct, so a wrapper goes around the provider. A wrapper implem
   alt="Your code calls StreamText on an ai.LanguageModel. Its model is claude-sonnet-5. Its provider is a logging wrapper, and the wrapper holds the Anthropic provider. The call goes in through the wrapper to the Anthropic provider, and the *ai.EventStream comes back out unchanged."
   caller="your code"
   layers={[
-    { title: "ai.LanguageModel", chip: 'Model: ai.Model{ID: "claude-sonnet-5"}' },
+    { title: "ai.LanguageModel", chip: 'Model: ai.Model{ID: "claude-sonnet-5-5"}' },
     { title: "Provider: logging{...}", note: "logs the call, returns the inner stream", kind: "accent" },
     { title: "inner: anthropic.New()", note: "speaks the wire format", kind: "wire" },
   ]}

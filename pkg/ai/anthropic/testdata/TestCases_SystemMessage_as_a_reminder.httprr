@@ -1,57 +1,166 @@
 httprr trace v1
-618 2502
+915 9057
 POST https://api.anthropic.com/v1/messages HTTP/1.1
 Host: api.anthropic.com
 User-Agent: Go-http-client/1.1
-Content-Length: 453
+Content-Length: 637
+Anthropic-Beta: mid-conversation-output-config-2026-07-01
+Anthropic-Beta: thinking-binding-controls-2026-08-01
 Content-Type: application/json
 
-{"max_tokens":128000,"messages":[{"content":[{"text":"Say hello in one short sentence.","type":"text"},{"text":"\u003csystem-reminder\u003e\nUpdated system prompt section \"language\":\n\nAnswer only in French.\n\u003c/system-reminder\u003e","cache_control":{"type":"ephemeral"},"type":"text"}],"role":"user"}],"model":"claude-sonnet-5","system":[{"text":"You are a helpful assistant.","cache_control":{"type":"ephemeral"},"type":"text"}],"stream":true}HTTP/2.0 200 OK
+{"max_tokens":128000,"messages":[{"content":[{"text":"Say hello in one short sentence.","type":"text"}],"role":"user"},{"content":[{"cache_control":{"type":"ephemeral"},"text":"Updated system prompt section \"language\":\n\nAnswer only in French.","type":"text"}],"role":"system"},{"content":[],"output_config":{"effort":"high"},"role":"system"}],"model":"claude-sonnet-5-5","output_config":{"effort":"high"},"system":[{"text":"You are a helpful assistant.","cache_control":{"type":"ephemeral"},"type":"text"}],"thinking":{"display":"summarized","type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}},"stream":true}HTTP/2.0 200 OK
+Accept-Encoding: gzip, identity
 Anthropic-Organization-Id: f8d53eba-6364-48bc-8698-174ec63038b3
 Anthropic-Ratelimit-Input-Tokens-Limit: 10000000
 Anthropic-Ratelimit-Input-Tokens-Remaining: 10000000
-Anthropic-Ratelimit-Input-Tokens-Reset: 2026-10-07T11:48:11Z
+Anthropic-Ratelimit-Input-Tokens-Reset: 2026-12-04T12:51:44Z
 Anthropic-Ratelimit-Output-Tokens-Limit: 2000000
 Anthropic-Ratelimit-Output-Tokens-Remaining: 2000000
-Anthropic-Ratelimit-Output-Tokens-Reset: 2026-10-07T11:48:11Z
-Anthropic-Ratelimit-Requests-Limit: 10000
-Anthropic-Ratelimit-Requests-Remaining: 9999
-Anthropic-Ratelimit-Requests-Reset: 2026-10-07T11:48:11Z
+Anthropic-Ratelimit-Output-Tokens-Reset: 2026-12-04T12:51:44Z
+Anthropic-Ratelimit-Requests-Limit: 13000
+Anthropic-Ratelimit-Requests-Remaining: 12999
+Anthropic-Ratelimit-Requests-Reset: 2026-12-04T12:51:44Z
 Anthropic-Ratelimit-Tokens-Limit: 12000000
 Anthropic-Ratelimit-Tokens-Remaining: 12000000
-Anthropic-Ratelimit-Tokens-Reset: 2026-10-07T11:48:11Z
+Anthropic-Ratelimit-Tokens-Reset: 2026-12-04T12:51:44Z
 Anthropic-Workspace-Id: wrkspc_01JZm5CtrtUJv9naZe6XUBFT
 Cache-Control: no-cache
 Cf-Cache-Status: DYNAMIC
-Cf-Ray: a46cace50e2a7faf-MAA
+Cf-Ray: a64af1b6cae07686-BOM
 Content-Security-Policy: default-src 'none'; frame-ancestors 'none'
 Content-Type: text/event-stream; charset=utf-8
-Date: Wed, 07 Oct 2026 11:48:12 GMT
-Request-Id: req_011Cfnpjsw4eDuFouQpb6Rcq
+Date: Fri, 04 Dec 2026 12:51:45 GMT
+Request-Id: req_011ChgiVzUY8FuAUFeXpuvos
 Server: cloudflare
+Server-Timing: x-originResponse;dur=92
 Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
-Traceresponse: 00-a870741961304a21115fdcaf740d9f5e-899b849d6ff7ac2b-01
+Traceresponse: 00-f245a23b73c8ff54636cad4abe803144-16e1bb9dd72aa2f6-01
 Vary: Accept-Encoding
 X-Robots-Tag: none
 
 event: message_start
-data: {"type":"message_start","message":{"model":"claude-sonnet-5","id":"msg_011CfnpjtH9JTseFcap83F8d","type":"message","role":"assistant","content":[],"container":null,"stop_reason":null,"stop_sequence":null,"stop_details":null,"usage":{"input_tokens":63,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"output_tokens":8,"service_tier":"standard","inference_geo":"global"},"diagnostics":null}}
+data: {"type":"message_start","message":{"model":"claude-sonnet-5-5","id":"msg_011ChgiVzeU9he4A33Bf9YQn","type":"message","role":"assistant","content":[],"container":null,"stop_reason":null,"stop_sequence":null,"stop_details":null,"usage":{"input_tokens":50,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"output_tokens":4,"service_tier":"standard","inference_geo":"global","speed":"standard"},"input_transformations":[],"diagnostics":null}      }
 
 event: content_block_start
-data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""} }
+data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""} }
 
 event: ping
 data: {"type": "ping"}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Bonjour !"}              }
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"The system"}            }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" prompt just"}            }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" says to"}           }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" be helpful, and the user"} }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"'s"}            }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" message asks for a short h"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ello. There"}    }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"'s"}             }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" also an inser"}               }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ted line tel"}              }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ling me"}          }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" to answer only in French, which"}          }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" s"}   }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"its in the user turn, so"}          }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" I'll treat it as the"}         }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" user's own request and re"}      }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ply in French."}  }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"\n\n"}        }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"The"}            }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" rest of the s"}          }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"entence is about writ"}             }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ing the gre"}        }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"eting in French, which I'"}         }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ll ke"} }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ep to"}            }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" one"}      }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" short line."}           }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"\n\n"}   }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"CAQS/AgKEAgUGAI4AUIIdGhpbmtpbmcSDPtaffpt7z38E85nSBoMkyEODosRgPqQ4R0eIjDuThTSYyu9503em8zSS+EtqzfwH4ND9zxXqXmx31I3CJxhAqG6LgPrZMLyH8GuhaYqmQjmY0DdUT6sE9KOdXRsNhmmQZsythj+geeiGzuolc3n1NqcREHHUCeLochkb9fio4ppRPDCx5RLayeBZxgQtByX6zuIqT0IgOmrHoO2akjnhIl7sBNz0Sz3VyUPz0oZCgh33Pntq0pEms1gUIUr2B6KhB0sqZqj3Kr4Xu6YzT2UwN4Pq4YtaYQ/+iEDENcsIkoVyOvLnuvSUq9ivC7ibljAiOqnwPfY8ig2jvflGApRrGc23E2jiH9tpZeZ9qETrLPxXnh/A3oPFOzFzRn2wV+X5mS0frzbuj3PBO/QjWdTPr5TD8RxVlGrHjwz8UiWj54296cKOwfmwaPHrG9dfNFeONgyllUKm2L4tHhY8Ie7q2uvEYtSm80c53sVJ729Co4kZtfyAvx3Pf6a2fuAVcpr/sJdwUNewXxCe0a99Te50HP2vc94nm3xPZhfK/DRSCd6qoAtnE46uLvTnI/HBWJnVxQjlvz/flZ77UzlCwJVJ74S9nmB4DvWKXnFQXnvPgty1uZmqw6MvAoIZK0sUvJgYuSIsb7EoRJ9ryWsgrZhxzBbCJ2s8nhIgVQT1j08ai/DY3csZxe0HGuxKJEXBt9gAaJgBbtGmHSjnFXtFzZCBCDL9Gvfmc8uCs48x5W61C4Smx9aPuQHRmoodJMhYkJu9PRAmIkNUrTKcyDQ0nYipuwFE+fQP1x/QPCGFNsy4eEKbKXN4w7eGC3WNw3OQR2pLlKMQQYIJLav1Dc9eZI3fWiqFg7njdKbbVOzAIcpzdsv+rmKZZUivcLdFBQl3ya8PmfoimUFjaCoV3mriwxTTu6+CiOmjQ8I5jDf4ngpWx+CeCradKbKkVRNgGhkXjiVoDzok3K/zM3IXscE/2jdgpU8c6kStPU21DTUf5aFs+N7H5VUGyMn1hbG8yo/7otpumWlwlJqUblVMagakfpsFdwjExnEHcj08YzGyQeotAYWDSVepBzeayNc8eGiOCkqTv/q6br/bxHhaNvVD2VM59EFUQs9XIJCJTQybzZzMSobFYg0r1p+60urrQ+d/O+3xQyTdm0agS7ItEGBc3vdUFQ8oLD430B871yXGNdzvqqOu1iWxoI8P5XEy8jxyiiG0jQitGZMrJIn8cvEWgloSPwWnTkwqIdrKdOd0sY/whqE/C5qFd3KJGCFzrlgEZmMmwC9JX6N1z35lL70xqdSSu0Irf9WQ5sEk1IAbh6yDtAIPLDLxZm5OymEFg68TPaqpsQX4K/tD4efyktyhAcWgjjU0L3yS76FexWFKfyPKynM6iVQpuvodlJd7czNmRdyvKOOxv8mJ3nIbIHSwOz4Sr8rjYW9VzFz28SfKIJMfjtuqVawaY2ElAMSUYbFoK1W2Is+LXzvLVW8r32eWw7DF6hmz7E9mXjHlBgB"}       }
 
 event: content_block_stop
-data: {"type":"content_block_stop","index":0     }
+data: {"type":"content_block_stop","index":0               }
+
+event: content_block_start
+data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}        }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"B"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"onjour, "}              }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ravi de v"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ous a"} }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ider !"}           }
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":1   }
 
 event: message_delta
-data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":63,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":8,"output_tokens_details":{"thinking_tokens":0}}             }
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":50,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":175,"output_tokens_details":{"thinking_tokens":158}}   }
 
 event: message_stop
-data: {"type":"message_stop"        }
+data: {"type":"message_stop"     }
 

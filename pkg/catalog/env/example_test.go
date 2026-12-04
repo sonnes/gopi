@@ -32,7 +32,7 @@ func Example() {
 	c := catalog.New()
 	c.Detect(env.Detectors(file)...)
 
-	lm, err := c.LanguageModel("claude-sonnet-5")
+	lm, err := c.LanguageModel("claude-sonnet-5-5")
 	if err != nil {
 		panic(err)
 	}

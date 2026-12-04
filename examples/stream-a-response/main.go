@@ -20,7 +20,7 @@ func main() {
 	ctx := context.Background()
 
 	model := ai.LanguageModel{
-		Model:    ai.Model{ID: "claude-sonnet-5"},
+		Model:    ai.Model{ID: "claude-sonnet-5-5"},
 		Provider: anthropic.New(),
 	}
 

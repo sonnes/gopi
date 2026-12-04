@@ -136,9 +136,6 @@ func syncEntry(
 	}
 
 	e := modelsfile.Entry{Default: old.Default}
-	for _, id := range slices.Sorted(maps.Keys(byID)) {
-		e.Models = append(e.Models, byID[id])
-	}
 	// The list of a CLI puts its default first. A provider list has no
 	// default, so a person sets the default of a provider.
 	listDefault := s.Driver && s.Default == "" && len(listed) > 0 && listed[0].ID != e.Default
@@ -150,11 +147,39 @@ func syncEntry(
 		e.Default = s.Default
 		lines = append(lines, fmt.Sprintf("%s: the default is now %s, the default of its rule", s.ID, e.Default))
 	}
-	if _, ok := byID[e.Default]; !ok && len(e.Models) > 0 {
-		e.Default = e.Models[0].ID
+	ids := slices.Sorted(maps.Keys(byID))
+	if _, ok := byID[e.Default]; !ok && len(ids) > 0 {
+		e.Default = ids[0]
 		lines = append(lines, fmt.Sprintf("%s: the default is now %s. Check it.", s.ID, e.Default))
 	}
+
+	removed := latestOnly(byID, e.Default)
+	if len(removed) > 0 {
+		lines = append(lines, fmt.Sprintf(
+			"%s: removed %d old versions: %s",
+			s.ID,
+			len(removed),
+			strings.Join(removed, ", "),
+		))
+	}
+	for _, id := range slices.Sorted(maps.Keys(byID)) {
+		e.Models = append(e.Models, byID[id])
+	}
 	return e, lines, diffs
+}
+
+// latestOnly removes from byID each model that is not the latest
+// version of its family, and returns the removed IDs in order. The
+// default def always stays. An ID with no version, such as the alias
+// "opus" of Claude Code, stays: it names the latest model of the CLI.
+// models.json lists only the latest version of each model, so a sync
+// removes an old version also with no -prune.
+func latestOnly(byID map[string]modelsfile.Model, def string) []string {
+	removed := stale(slices.Sorted(maps.Keys(byID)), def)
+	for _, id := range removed {
+		delete(byID, id)
+	}
+	return removed
 }
 
 // mergeList merges listed into byID with [catalog.MergeModel], or with

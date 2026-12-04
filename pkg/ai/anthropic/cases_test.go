@@ -20,7 +20,7 @@ func TestCases(t *testing.T) {
 		New:           func(t *testing.T) ai.TextProvider { return newTestProvider(t) },
 		Model:         haiku,
 		SystemModel:   sonnet55,
-		ReminderModel: sonnet5,
+		ReminderModel: sonnet55,
 		ObjectModel:   testModel,
 	})
 }
@@ -28,7 +28,6 @@ func TestCases(t *testing.T) {
 // The models of the cases.
 var (
 	haiku    = modelstest.Model("anthropic", "claude-haiku-4-5")
-	sonnet5  = modelstest.Model("anthropic", "claude-sonnet-5")
 	sonnet55 = modelstest.Model("anthropic", "claude-sonnet-5-5")
 	fable    = modelstest.Model("anthropic", "claude-fable-5-1")
 )
@@ -132,7 +131,7 @@ func TestCase_ThinkingOff(t *testing.T) {
 
 	s := p.StreamText(
 		t.Context(),
-		sonnet5,
+		haiku,
 		[]ai.Message{ai.UserMessage("Before replying, carefully solve 36863 * 5279 internally. " +
 			"Then reply with the word pong repeated exactly 40 times, separated by single spaces. " +
 			"Do not add any other text.")},

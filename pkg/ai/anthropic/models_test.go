@@ -52,20 +52,19 @@ func TestModels_Limits(t *testing.T) {
 }
 
 func TestModels_ThinkingLevels(t *testing.T) {
-	// The four models that manage their effort always think. Haiku 4.5
+	// The models that manage their effort always think. Haiku 4.5
 	// takes only a token budget, which the provider does not send.
 	for _, id := range []string{
 		"claude-fable-5-1",
 		"claude-opus-5-5",
-		"claude-opus-5",
 		"claude-sonnet-5-5",
 	} {
 		m := modelstest.Model("anthropic", id)
 		assert.NotContains(t, m.ThinkingLevels, ai.ThinkingOff, m.ID)
 	}
-	sonnet5 := modelstest.Model("anthropic", "claude-sonnet-5")
+	sonnet := modelstest.Model("anthropic", "claude-sonnet-5-5")
 	haiku := modelstest.Model("anthropic", "claude-haiku-4-5")
-	assert.Contains(t, sonnet5.ThinkingLevels, ai.ThinkingLow)
+	assert.Contains(t, sonnet.ThinkingLevels, ai.ThinkingLow)
 	assert.Equal(t, []ai.ThinkingLevel{ai.ThinkingOff}, haiku.ThinkingLevels)
 	assert.False(t, haiku.Reasoning)
 }

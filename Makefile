@@ -93,10 +93,11 @@ record-cli:
 # Update models.json from the model lists of the providers and
 # the drivers, and from models.dev. IDS limits the IDs, for example
 # `make models IDS=openrouter,fireworks`. PRUNE=1 removes a model that its
-# list leaves out. A provider lists with its key, and a driver with its
-# CLI on the PATH. Review the diff before you commit it.
+# list leaves out. OFFLINE=1 calls no list and no models.dev, and only
+# removes the old versions. A provider lists with its key, and a driver
+# with its CLI on the PATH. Review the diff before you commit it.
 models:
-	go run ./cmd/modelsync -file models.json -ids '$(IDS)' $(if $(PRUNE),-prune)
+	go run ./cmd/modelsync -file models.json -ids '$(IDS)' $(if $(PRUNE),-prune) $(if $(OFFLINE),-offline)
 
 # Build one program of examples/ to .bin and run it, with the keys of
 # .envrc. Set NAME, for example `make example NAME=make-a-decision`.

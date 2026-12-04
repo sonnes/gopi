@@ -7,7 +7,9 @@
 // catalog.MergeModel. Then it fills each empty value from
 // https://models.dev/api.json with catalog.FillModel. A price in the
 // file always stays. A model that a list leaves out stays,
-// unless -prune is set. The report names each change, each source that
+// unless -prune is set. The file keeps only the latest version of each
+// model family and the default of each entry. -offline calls no list
+// and no models.dev, so it only removes the old versions. The report names each change, each source that
 // it skipped, and each price that differs from models.dev.
 //
 // A provider lists its models with its key, and a driver lists the
@@ -47,15 +49,16 @@ func main() {
 	path := flag.String("file", "models.json", "the path of models.json")
 	ids := flag.String("ids", "", "the provider and driver IDs to update, with commas. Empty updates each ID of the file")
 	prune := flag.Bool("prune", false, "remove a model that its list leaves out")
+	noNet := flag.Bool("offline", false, "call no list and no models.dev. The sync then only removes the old versions")
 	flag.Parse()
 
-	if err := run(*path, *ids, *prune); err != nil {
+	if err := run(*path, *ids, *prune, *noNet); err != nil {
 		fmt.Fprintln(os.Stderr, "modelsync:", err)
 		os.Exit(1)
 	}
 }
 
-func run(path, ids string, prune bool) error {
+func run(path, ids string, prune, noNet bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
 	defer cancel()
 
@@ -71,9 +74,14 @@ func run(path, ids string, prune bool) error {
 	if err != nil {
 		return err
 	}
-	dev, err := fetchDev(ctx)
-	if err != nil {
-		return err
+	var dev devCatalog
+	if noNet {
+		sources = offline(sources)
+	} else {
+		dev, err = fetchDev(ctx)
+		if err != nil {
+			return err
+		}
 	}
 
 	next, report := syncFile(ctx, f, sources, dev, prune)
@@ -88,6 +96,16 @@ func run(path, ids string, prune bool) error {
 		fmt.Println(line)
 	}
 	return nil
+}
+
+// offline returns sources with no list, so a sync calls no list.
+func offline(sources []source) []source {
+	out := slices.Clone(sources)
+	for i := range out {
+		out[i].List = nil
+		out[i].Skip = "offline"
+	}
+	return out
 }
 
 // selectSources returns the sources that ids names, in the order of all.

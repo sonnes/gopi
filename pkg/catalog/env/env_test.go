@@ -152,7 +152,7 @@ func TestDetectors_Capabilities(t *testing.T) {
 	c := catalog.New()
 	c.Detect(env.Detectors(repoFile)...)
 
-	_, sonnet := c.LanguageModel("claude-sonnet-5")
+	_, sonnet := c.LanguageModel("claude-sonnet-5-5")
 	_, image := c.ImageModel("gpt-image-2")
 	_, gemini := c.LanguageModel("gemini/gemini-3.8-flash")
 	_, nanoBanana := c.ImageModel("gemini/gemini-nano-banana-2.1")

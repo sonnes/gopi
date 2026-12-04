@@ -367,3 +367,51 @@ func TestSync_KeepsThinking(t *testing.T) {
 	assert.False(t, m.Reasoning)
 	assert.Equal(t, []ai.ThinkingLevel{ai.ThinkingOff}, m.ThinkingLevels)
 }
+
+func TestSync_LatestOnly(t *testing.T) {
+	f := modelsfile.File{"p": entry("default",
+		modelsfile.Model{ID: "default"},
+		modelsfile.Model{ID: "m-4-8"},
+		modelsfile.Model{ID: "m-5"},
+		modelsfile.Model{ID: "opus"},
+	)}
+	src := source{
+		ID:   "p",
+		List: lists(nil, ai.Model{ID: "m-5-5"}, ai.Model{ID: "opus"}),
+	}
+
+	got, report := syncFile(context.Background(), f, []source{src}, nil, false)
+
+	assert.Equal(t, entry("default",
+		modelsfile.Model{ID: "default"},
+		modelsfile.Model{ID: "m-5-5"},
+		modelsfile.Model{ID: "opus"},
+	), got["p"])
+	assert.Equal(t, []string{
+		"p: listed 2: 1 added, 0 changed, 0 removed",
+		"  + m-5-5",
+		"p: removed 2 old versions: m-4-8, m-5",
+	}, report)
+}
+
+func TestSync_LatestKeepsTheDefault(t *testing.T) {
+	f := modelsfile.File{"p": entry("m-5",
+		modelsfile.Model{ID: "m-5"},
+		modelsfile.Model{ID: "m-5-5"},
+	)}
+	src := source{ID: "p"}
+
+	got, _ := syncFile(context.Background(), f, []source{src}, nil, false)
+
+	assert.Equal(t, entry("m-5",
+		modelsfile.Model{ID: "m-5"},
+		modelsfile.Model{ID: "m-5-5"},
+	), got["p"])
+}
+
+func TestOffline(t *testing.T) {
+	src := offline([]source{{ID: "p", List: lists(nil)}})
+
+	assert.Nil(t, src[0].List)
+	assert.Equal(t, "offline", src[0].Skip)
+}

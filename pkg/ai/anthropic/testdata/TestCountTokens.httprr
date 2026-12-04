@@ -1,23 +1,28 @@
 httprr trace v1
-717 500
+1267 603
 POST https://api.anthropic.com/v1/messages/count_tokens HTTP/1.1
 Host: api.anthropic.com
 User-Agent: Go-http-client/1.1
-Content-Length: 539
+Content-Length: 935
+Anthropic-Beta: inline-tools-2026-09-15
+Anthropic-Beta: mid-conversation-output-config-2026-07-01
+Anthropic-Beta: thinking-binding-controls-2026-08-01
 Content-Type: application/json
 
-{"messages":[{"content":[{"text":"Hello","cache_control":{"type":"ephemeral"},"type":"text"}],"role":"user"}],"model":"claude-sonnet-5","system":[{"text":"You are a helpful assistant.","cache_control":{"type":"ephemeral"},"type":"text"}],"tools":[{"input_schema":{"properties":{"city":{"description":"The city name","type":"string"}},"required":["city"],"type":"object","additionalProperties":false},"name":"get_weather","eager_input_streaming":true,"description":"Get the current weather in a city","cache_control":{"type":"ephemeral"}}]}HTTP/2.0 200 OK
+{"messages":[{"content":[{"text":"Hello","cache_control":{"type":"ephemeral"},"type":"text"}],"role":"user"},{"content":[],"output_config":{"effort":"high"},"role":"system"}],"model":"claude-sonnet-5-5","output_config":{"effort":"high"},"system":[{"text":"You are a helpful assistant.","cache_control":{"type":"ephemeral"},"type":"text"}],"thinking":{"display":"summarized","type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}},"tools":[{"input_schema":{"properties":{"city":{"description":"The city name","type":"string"}},"required":["city"],"type":"object","additionalProperties":false},"name":"get_weather","eager_input_streaming":true,"description":"Get the current weather in a city","cache_control":{"type":"ephemeral"}},{"input_schema":{"properties":{},"type":"object"},"name":"__gopi_deferred_placeholder__","defer_loading":true,"description":"Reserved placeholder. Never available. Never call this."}]}HTTP/2.0 200 OK
+Content-Length: 20
+Accept-Encoding: gzip, identity
 Anthropic-Organization-Id: f8d53eba-6364-48bc-8698-174ec63038b3
 Anthropic-Workspace-Id: wrkspc_01JZm5CtrtUJv9naZe6XUBFT
 Cf-Cache-Status: DYNAMIC
-Cf-Ray: a46ca9252e308431-MAA
+Cf-Ray: a64af1a76b567686-BOM
 Content-Security-Policy: default-src 'none'; frame-ancestors 'none'
 Content-Type: application/json
-Date: Wed, 07 Oct 2026 11:45:38 GMT
-Request-Id: req_011CfnpYZBtUPyrum7ndJs8j
+Date: Fri, 04 Dec 2026 12:51:41 GMT
+Request-Id: req_011ChgiVotoWLvuVBpw1KxuR
 Server: cloudflare
-Server-Timing: x-originResponse;dur=86
-Vary: Accept-Encoding
+Server-Timing: x-originResponse;dur=54
+Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
 X-Robots-Tag: none
 
-{"input_tokens":463}
+{"input_tokens":490}
