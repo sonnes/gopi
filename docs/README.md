@@ -49,7 +49,8 @@ Add a term when you name a new abstraction. Keep one name for one thing.
 | sequential tool | A tool whose call runs with no other call of its message at the same time | exclusive tool, serial tool |
 | search tool   | The tool of `pkg/agent` that ranks the deferred tools and loads the matches | tool finder, loader   |
 | agent         | The loop that runs a model with tools until the work is done | assistant, bot              |
-| CLI agent     | An agent that runs an agent CLI, such as Codex or Claude Code, and reports each run with the events and the log of an agent | wrapper, adapter |
+| CLI agent     | An agent that runs an agent CLI, such as Codex, Claude Code, or agy, and reports each run with the events and the log of an agent | wrapper, adapter |
+| ACP agent     | An agent CLI that speaks the Agent Client Protocol over stdio, such as Gemini CLI or agy, the Antigravity CLI. The ACP driver runs it as a CLI agent | ACP server, ACP client |
 | catalog       | What maps a spec to a model bound to its provider, or to the driver of its agent | registry |
 | model file    | One models.json: the default models of each provider and each driver. A program reads it from a path or a URL | manifest, registry |
 | model list    | The models that a provider API or an agent CLI returns when gopi lists them. A fetch merges it into a catalog | model listing, model catalog |
@@ -103,7 +104,7 @@ Add a term when you name a new abstraction. Keep one name for one thing.
 | host          | What keeps the sessions of any gopi agent for a Go program, each with an ID, a session config, and a status | runtime, orchestrator, platform |
 | session status | What a host knows about a session: idle, running, or requires_action, with the stop reason of the last run | status, run state, phase |
 | confirmation  | The answer to a tool call that waits in a host, which `Host.Confirm` gives by the ID of the call | approval answer, tool decision |
-| driver        | What starts an agent of one kind for one session: the harness, the Claude Code agent, or the Codex agent | adapter, backend |
+| driver        | What starts an agent of one kind for one session: the harness, the Claude Code agent, the Codex agent, or an ACP agent | adapter, backend |
 | runner        | The part of an agent that a caller of a driver uses: Run, Log, and State | instance, handle, connection |
 | steerer       | A runner that takes a steer during a run, such as the agent of the harness or the Claude Code agent | interruptible runner |
 | waker         | A runner whose agent starts a turn on its own between runs, such as Claude Code when background work ends | self-starter |

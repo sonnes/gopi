@@ -5,6 +5,8 @@ use (
 	./cmd/gopi
 	./cmd/modelsync
 	./examples
+	./pkg/agent/acp
+	./pkg/agent/agy
 	./pkg/ai/anthropic
 	./pkg/ai/chatgpt
 	./pkg/ai/elevenlabs

@@ -5,7 +5,7 @@
 # MODULES lists the directory of each module. go.work joins them, but
 # ./... stops at the root of a nested module, so each target runs in
 # each module.
-MODULES := . pkg/ai/anthropic pkg/ai/chatgpt pkg/ai/elevenlabs pkg/ai/fal pkg/ai/fireworks pkg/ai/gemini pkg/ai/higgsfield pkg/ai/openai pkg/ai/openaichat pkg/ai/openrouter pkg/catalog/env examples cmd/gopi cmd/modelsync
+MODULES := . pkg/agent/acp pkg/agent/agy pkg/ai/anthropic pkg/ai/chatgpt pkg/ai/elevenlabs pkg/ai/fal pkg/ai/fireworks pkg/ai/gemini pkg/ai/higgsfield pkg/ai/openai pkg/ai/openaichat pkg/ai/openrouter pkg/catalog/env examples cmd/gopi cmd/modelsync
 
 # Run the tests. Pass flags to go test with ARGS, for example
 # `make test ARGS="-run TestStreamText -v"`. To test some packages only,
@@ -79,6 +79,7 @@ record:
 #
 #   codex    runs `codex app-server`
 #   claude   runs `claude` in stream-json mode
+#   agy      runs `agy acp`
 #
 # RUN selects the tests and the trace files, so a recorded test names
 # its trace after itself: TestRecorded writes testdata/TestRecorded.trace.

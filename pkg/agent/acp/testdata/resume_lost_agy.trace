@@ -1,0 +1,9 @@
+stdiorr trace v1
+# A session that agy acp 1.5.24 cannot find: session/resume fails with
+# -32603, and session/load with -32002.
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
+< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}}}}
+> {"jsonrpc":"2.0","id":2,"method":"session/resume","params":{"sessionId":"sess-1","cwd":"/work","mcpServers":[]}}
+< {"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"Failed to read session sess-1; retry, or load it with session/load"}}
+> {"jsonrpc":"2.0","id":3,"method":"session/load","params":{"sessionId":"sess-1","cwd":"/work","mcpServers":[]}}
+< {"jsonrpc":"2.0","id":3,"error":{"code":-32002,"message":"Session not found: sess-1"}}

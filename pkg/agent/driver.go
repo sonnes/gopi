@@ -206,7 +206,7 @@ type Skill struct {
 	Description string
 	// Scope is the [def.Skill.Scope] of a skill of the definitions. A
 	// skill that only the CLI knows has the scope of the CLI, such as
-	// [ScopeClaude] or [ScopeCodex].
+	// [ScopeClaude], [ScopeCodex], or [ScopeAgy].
 	Scope string
 	// UserOnly reports that only a user can call the skill, and the
 	// model cannot. The frontmatter key is "disable-model-invocation".
@@ -222,6 +222,7 @@ type Skill struct {
 const (
 	ScopeClaude = "claude"
 	ScopeCodex  = "codex"
+	ScopeAgy    = "agy"
 )
 
 // Link is the link that a sign-in prints for the person to open. Code

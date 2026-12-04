@@ -84,6 +84,8 @@ func Open(ctx context.Context, name string, c agent.Config) (*Core, error) {
 // c. See [resolve.Agent]. The CLI has a skill tool if the Tools of c
 // have [tool.Skill]. A preloaded skill names its folder in the folder
 // of [defsdir.Write] with enc, so the model can open its support files.
+// A nil enc is a CLI that reads no folder of skills, and a preloaded
+// skill names no folder.
 // The config of the plan blocks each call that a Deny rule with content
 // matches, as [withDenyRules] says.
 func Resolve(ctx context.Context, name string, c agent.Config, enc defsdir.Encoder) (resolve.Plan, error) {
@@ -249,8 +251,12 @@ func (r runtime) SkillTool() bool { return r.skillTool }
 
 // SkillFolder writes set with the encoder of the CLI, and returns the
 // folder of s in it. The driver writes the same set at each start of
-// the CLI, so the folder is the same.
+// the CLI, so the folder is the same. A CLI with no encoder reads no
+// folder of skills, so the skill has no folder.
 func (r runtime) SkillFolder(set def.Set, s def.Skill) (string, error) {
+	if r.enc == nil {
+		return "", nil
+	}
 	dir, err := defsdir.Write(set, r.enc)
 	if err != nil {
 		return "", err

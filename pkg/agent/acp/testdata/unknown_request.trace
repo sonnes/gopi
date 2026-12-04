@@ -1,0 +1,11 @@
+stdiorr trace v1
+# A request that the client does not handle.
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
+< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/work","mcpServers":[]}}
+< {"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-1","models":{"availableModels":[{"modelId":"m1","name":"Model One"}],"currentModelId":"m1"}}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"sess-1","prompt":[{"type":"text","text":"Hi."}]}}
+< {"jsonrpc":"2.0","id":"r-7","method":"fs/read_text_file","params":{"sessionId":"sess-1","path":"/work/a"}}
+> {"jsonrpc":"2.0","id":"r-7","error":{"code":-32601,"message":"gopi does not handle fs/read_text_file"}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hello."}}}}
+< {"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":120,"outputTokens":7,"cachedReadTokens":100,"cachedWriteTokens":0,"thoughtTokens":3,"totalTokens":230}}}

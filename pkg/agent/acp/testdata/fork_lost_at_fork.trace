@@ -1,0 +1,12 @@
+stdiorr trace v1
+# The source session goes between session/load and session/fork.
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
+< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"fork":{}}}}}
+> {"jsonrpc":"2.0","id":2,"method":"session/load","params":{"sessionId":"sess-0","cwd":"/work","mcpServers":[]}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-0","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"Sections."}}}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-0","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"Hi."}}}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-0","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hello."}}}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-0","update":{"sessionUpdate":"tool_call","toolCallId":"c1","title":"ls","kind":"execute","status":"in_progress","rawInput":{"command":"ls"}}}}
+< {"jsonrpc":"2.0","id":2,"result":{}}
+> {"jsonrpc":"2.0","id":3,"method":"session/fork","params":{"sessionId":"sess-0","cwd":"/work","mcpServers":[]}}
+< {"jsonrpc":"2.0","id":3,"error":{"code":-32002,"message":"Session not found: sess-0"}}

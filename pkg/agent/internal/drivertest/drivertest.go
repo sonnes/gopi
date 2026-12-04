@@ -42,7 +42,8 @@ type Suite struct {
 	IgnoresToolNames bool
 	// SkillFile starts the CLI of r, and returns the path of the
 	// SKILL.md file of the skill name that the CLI reads, or "" if the
-	// CLI gets no skill.
+	// CLI gets no skill. A driver whose CLI reads no folder of skills
+	// leaves it nil, and the cases of the folder do not run.
 	SkillFile func(t *testing.T, r agent.Runner, name string) string
 	// NoCLI is the driver with a binary that does not exist. A run of
 	// its agent writes the base of the prompt to the log, and then fails
@@ -53,9 +54,12 @@ type Suite struct {
 // Run runs every case as a subtest of t.
 func Run(t *testing.T, s Suite) {
 	t.Run("Rejects", s.rejects)
+	t.Run("Preload", s.preload)
+	if s.SkillFile == nil {
+		return
+	}
 	t.Run("Defs", s.defs)
 	t.Run("AllowSkills", s.allowSkills)
-	t.Run("Preload", s.preload)
 	t.Run("Project", s.project)
 }
 

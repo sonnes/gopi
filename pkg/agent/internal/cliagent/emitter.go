@@ -78,9 +78,9 @@ type Emitter struct {
 	// run ended, stored or not.
 	usage ai.Usage
 
-	// Ref is the [session.Entry.Ref] of each assistant message and tool
-	// result that the emitter stores next, also the interrupted results
-	// of [Emitter.Finish]. A driver sets it before [Emitter.End] and
+	// Ref is the [session.Entry.Ref] of each assistant message, tool
+	// result, and compaction that the emitter stores next, also the
+	// interrupted results of [Emitter.Finish]. A driver sets it before [Emitter.End] and
 	// [Emitter.ToolEnd], and clears it when the point that it names
 	// ends, so a later entry does not get an old Ref. [Emitter.Input]
 	// stores its entries as they are.
@@ -147,9 +147,9 @@ func (e *Emitter) CompactionStart() {
 	e.emit(agent.EventCompactionStart{})
 }
 
-// Compaction stores the compaction that the CLI did, and sends its event.
-// The trigger of [agent.WithCompactTrigger] in ctx replaces the trigger
-// of the CLI.
+// Compaction stores the compaction that the CLI did, with [Emitter.Ref],
+// and sends its event. The trigger of [agent.WithCompactTrigger] in ctx
+// replaces the trigger of the CLI.
 func (e *Emitter) Compaction(ctx context.Context, data session.Compaction) error {
 	if trigger := agent.CompactTrigger(ctx); trigger != "" {
 		data.Trigger = trigger
@@ -158,6 +158,7 @@ func (e *Emitter) Compaction(ctx context.Context, data session.Compaction) error
 	if err != nil {
 		return err
 	}
+	entry.Ref = e.Ref
 	return e.commit(ctx, entry, agent.EventCompaction{Compaction: data})
 }
 

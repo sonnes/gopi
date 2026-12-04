@@ -1,7 +1,7 @@
 ---
 title: Driver
-description: How one interface starts the harness, Claude Code, or Codex for a session, and what a driver does with a field or a hook point that its agent cannot honor.
-package: pkg/agent, pkg/harness, pkg/agent/claude, pkg/agent/codex
+description: How one interface starts the harness, Claude Code, Codex, or an ACP agent for a session, and what a driver does with a field or a hook point that its agent cannot honor.
+package: pkg/agent, pkg/harness, pkg/agent/claude, pkg/agent/codex, pkg/agent/acp, pkg/agent/agy
 read_when:
   - You start an agent of any kind for a session
   - You add a driver for another agent
@@ -11,21 +11,22 @@ read_when:
 
 # Driver
 
-A driver starts an agent of one kind for one session. The harness, the Claude Code agent, and the Codex agent each have one. The caller gives a driver one config, and the driver returns a runner, the part of the agent that the caller uses.
+A driver starts an agent of one kind for one session. The harness, the Claude Code agent, the Codex agent, and each [ACP agent](acp.md), such as agy, have one. The caller gives a driver one config, and the driver returns a runner, the part of the agent that the caller uses.
 
 ```
   Driver.Start(ctx, Config)
     |-- harness ........ Harness.Start
     |-- claude-code .... claude.Durable
-    +-- codex .......... codex.Durable
+    |-- codex .......... codex.Durable
+    +-- acp, agy ....... the ACP runner
     |
   Runner: Run, Log, State, Compact, Close
     + Steerer ......... the harness and claude-code
     + Waker ........... claude-code only
-  Checker ............. claude-code and codex
-  Loginer ............. claude-code and codex
+  Checker ............. claude-code, codex, and agy
+  Loginer ............. claude-code, codex, and agy
     + LinkReader ...... claude-code and codex
-  SkillLister ......... the harness, claude-code, and codex
+  SkillLister ......... the harness, claude-code, codex, acp, and agy
 ```
 
 ## Design
@@ -53,10 +54,10 @@ A driver starts an agent of one kind for one session. The harness, the Claude Co
 - If the harness or Claude Code cannot call a hook point of a hook, `Start` fails, because a hook that guards a call must not miss one. A hook that implements no point fails too, because its method is misspelled. The cost: one set of hooks does not run on every driver.
 - The approve function and the hook points have the same types for each driver, so a caller writes them once. The approve function takes one `agent.ApprovalRequest`, so an agent can add a field with no change to each approve function. Each driver gives the gopi name of a tool, as [Tool Name](../tool/name.md) describes, so a rule and a hook also match on each driver.
 - A driver of a CLI reads the model ID of the resolved model, and the harness resolves the spec in its own catalog.
-- A skill lister gives the skills that a session of a config can call, from the source that the session loads. The harness lists the set of its plan, Claude Code adds the commands of its initialize response, and Codex adds the enabled skills of `skills/list`. So a list has the skills of `~/.claude`, of a plugin, and of Codex, and a gopi skill keeps its scope.
+- A skill lister gives the skills that a session of a config can call, from the source that the session loads. The harness lists the set of its plan, Claude Code adds the commands of its initialize response, Codex adds the enabled skills of `skills/list`, and an ACP agent adds the commands of its last prompt. So a list has the skills of `~/.claude`, of a plugin, and of Codex, and a gopi skill keeps its scope.
 - A driver of a CLI keeps each list in a cache, by folder and by the hash of the set, because a list costs one start of the CLI. On Claude Code, the key also has the `AddDirs`, because the CLI reads the skills of each `--add-dir` folder. The driver computes the hash before it writes the folder, so a hit does no work on the folder. A second list of a key waits for the list in progress, so one key starts at most one CLI at a time. Each start of the CLI for a session puts its list in the cache. The cost: a skill that a person adds outside gopi reaches a list only after the cache time ends or the next start of a session.
 - A checker reports its [driver status](https://pkg.go.dev/github.com/sonnes/gopi/pkg/agent#Status) with the setup of the driver, so a caller checks what a session starts with.
-- A loginer returns the sign-in command of its CLI and does not start it. The caller starts the command on a PTY and shows the screens of the CLI to the person. So the caller names no flag of a CLI. When ctx ends, the command stops with its whole process group, so no helper of the CLI stays. Claude Code runs `claude auth login --claudeai`. Codex runs `codex login --device-auth`.
+- A loginer returns the sign-in command of its CLI and does not start it. The caller starts the command on a PTY and shows the screens of the CLI to the person. So the caller names no flag of a CLI. When ctx ends, the command stops with its whole process group, so no helper of the CLI stays. Claude Code runs `claude auth login --claudeai`. Codex runs `codex login --device-auth`. agy runs `agy acp --login`.
 - A link reader finds the link of a sign-in in the output, after it removes the escape sequences of the terminal. Claude Code prints a link with no code. Codex prints a link and a code that the person types on the page of the link. The reader gets no token, because the CLI keeps the sign-in in its own config folder.
 
 ## Map
@@ -67,6 +68,7 @@ A driver starts an agent of one kind for one session. The harness, the Claude Co
 | Change how the harness takes the config | `pkg/harness/harness.go`     |
 | Change how Claude Code takes the config | `pkg/agent/claude/claude.go` |
 | Change how Codex takes the config       | `pkg/agent/codex/codex.go`   |
+| Change how an ACP agent takes the config | `pkg/agent/acp/acp.go`      |
 | Find the hook points of Claude Code     | `pkg/agent/claude/hooks.go`  |
 | Change how a CLI lists its models       | `pkg/agent/<cli>/models.go`  |
 | Change the driver status of a CLI       | `pkg/agent/<cli>/check.go`   |
@@ -79,6 +81,7 @@ A driver starts an agent of one kind for one session. The harness, the Claude Co
 ## Related Concepts
 
 - [CLI Agent](cli-agent.md)
+- [ACP Driver](acp.md)
 - [Loop](loop.md)
 - [Harness](../harness/harness.md)
 - [Permission](../permission/permission.md)

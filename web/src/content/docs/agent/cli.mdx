@@ -1,14 +1,14 @@
 ---
 title: CLI Agents
-summary: A CLI agent runs the Codex CLI or the Claude Code CLI as a gopi agent. The CLI runs its own loop and tools, and gopi reports each run as events and log entries.
+summary: A CLI agent runs the Codex CLI, the Claude Code CLI, or an ACP agent such as agy as a gopi agent. The CLI runs its own loop and tools, and gopi reports each run as events and log entries.
 ---
 
 import CheckMatrix from "../../../components/figures/CheckMatrix.astro";
 
-The [events](events.mdx) and the log entries are the same as those of an [agent](index.mdx). So the code that shows or stores a run works with all three agents.
+The [events](events.mdx) and the log entries are the same as those of an [agent](index.mdx). So the code that shows or stores a run works with each agent.
 
 <CheckMatrix
-  alt="Three agents and what each one can do. agent.Agent runs gopi tools on any provider, and a run with no entries continues the log. codex.Agent and claude.Agent run the tools of their CLI on the model of their CLI. All three send the same events, and all three resume a stored session with Durable."
+  alt="Four agents and what each one can do. agent.Agent runs gopi tools on any provider, and a run with no entries continues the log. codex.Agent, claude.Agent, and the agy agent run the tools of their CLI on the model of their CLI. All four send the same events, and all four resume a stored session with Durable."
   corner="agent · package"
   colWidth="72px"
   columns={[
@@ -23,6 +23,7 @@ The [events](events.mdx) and the log entries are the same as those of an [agent]
     { label: "agent.Agent", kind: "ai", sub: "pkg/agent", cells: ["yes", "yes", "no", "yes", "yes", "yes"] },
     { label: "codex.Agent", kind: "tool", sub: "pkg/agent/codex", cells: ["no", "no", "yes", "yes", { mark: "half", label: "thread" }, "no"] },
     { label: "claude.Agent", kind: "tool", sub: "pkg/agent/claude", cells: ["no", "no", "yes", "yes", { mark: "half", label: "session" }, "no"] },
+    { label: "agy.New", kind: "tool", sub: "pkg/agent/agy", cells: ["no", "no", "yes", "yes", { mark: "half", label: "session" }, "no"] },
   ]}
   legend={[["yes", "yes"], ["no", "no"], ["half", "resumes the thread or session of the CLI"]]}
 />
@@ -43,18 +44,24 @@ msgs, err := a.Run(ctx, session.Text("Add a test for Parse.")).Wait()
 
 `New` and `Durable` take the [`agent.Config`](https://pkg.go.dev/github.com/sonnes/gopi/pkg/agent#Config) of the session, as a driver does. `claude.New` takes the same config. Without `Tools`, the Claude Code agent blocks the built-in tools of the CLI, and `claude.Tools` gives each of them. Codex runs each of its tools, and ignores `Tools`, `ToolNames`, `Deny`, and `Hooks`. The package docs of [codex](https://pkg.go.dev/github.com/sonnes/gopi/pkg/agent/codex) and [claude](https://pkg.go.dev/github.com/sonnes/gopi/pkg/agent/claude) say how the agent reads each field.
 
+An agent of the Agent Client Protocol (ACP) starts with the driver of [acp](https://pkg.go.dev/github.com/sonnes/gopi/pkg/agent/acp). Give the driver the command of the agent, such as `acp.Driver([]string{"gemini", "--acp"})`. `agy.New` runs the Antigravity CLI with this driver. An ACP agent runs a `BeforeTool` hook only for a call that asks for approval, rejects a hook at another point, has no `Steer`, and sends no events of a subagent. `acp` and `agy` are Go modules of their own.
+
 ## Options
 
 An option sets how the agent starts the CLI. Each other setting is a field of the config.
 
 | Option               | Package | Sets                                 | Default |
 | -------------------- | ------- | ------------------------------------ | ------- |
-| `Binary(path)`       | both    | The path of the CLI                  | `codex` or `claude` on `PATH` |
-| `Env(kv...)`         | both    | More variables for the CLI           | None |
+| `Binary(path)`       | codex, claude, agy | The path of the CLI       | `codex`, `claude`, or `agy` on `PATH` |
+| `Env(kv...)`         | codex, claude, agy, acp | More variables for the CLI | None |
+| `Auth(method)`       | acp     | The method of `authenticate`         | No call |
+| `Modes(ids)`         | acp     | The ACP mode ID of each permission mode | The name of each mode in `permission` |
+| `Name(cli)`          | acp     | The name of the CLI, in each error and Ref | The base name of the command |
+| `ToolName(fn)`       | acp     | The gopi name of each tool of the agent | The gopi tool of its ACP kind, or its ACP name |
 
 ## Tools and Approvals
 
-The log keeps each call of a CLI tool as a tool call and a tool result. Claude Code reports the gopi name of each well-known tool, such as `bash` for `Bash`. A tool of the CLI that is not well known keeps its name, such as `ExitPlanMode`. Codex names a command `bash`, a file change `apply_patch`, and an MCP tool call `mcp__<server>__<tool>`.
+The log keeps each call of a CLI tool as a tool call and a tool result. Claude Code reports the gopi name of each well-known tool, such as `bash` for `Bash`. A tool of the CLI that is not well known keeps its name, such as `ExitPlanMode`. Codex names a command `bash`, a file change `apply_patch`, and an MCP tool call `mcp__<server>__<tool>`. agy maps its tools with a table, such as `run_command` to `bash`.
 
 The `Approve` function of the config answers each approval request of the CLI. The CLI waits for the answer, so the function must return when its context ends.
 
@@ -71,9 +78,9 @@ a := claude.New(agent.Config{
 })
 ```
 
-A `Decision` with no `Allow` denies the call. Only Claude Code sends the `Message` to the model. Codex cannot change an action, so it declines a decision with an `Input`.
+A `Decision` with no `Allow` denies the call. Only Claude Code sends the `Message` to the model. Codex and an ACP agent, such as agy, cannot change an action, so they decline a decision with an `Input`.
 
-Neither CLI keeps a rule for `Always`, so the decision allows only this call. The [host](../host/index.mdx) keeps the rule of `Always` for the session, and checks it before it asks a person.
+The agent gets the decision with no `Always`, so the decision allows only this call. The [host](../host/index.mdx) keeps the rule of `Always` for the session, and checks it before it asks a person. An ACP agent that offers only an `allow_always` option keeps a rule after each allow, also for a decision with no `Always`.
 
 Without a `Mode`, Codex keeps the sandbox of its own settings. If the config has an `Approve` function, Codex asks for each command that is not known to be safe. Without one, Codex asks for nothing and acts inside its sandbox. A `Mode` sets the sandbox and the approval policy of Codex.
 

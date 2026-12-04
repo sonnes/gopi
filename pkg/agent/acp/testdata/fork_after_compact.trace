@@ -1,0 +1,14 @@
+stdiorr trace v1
+# A pending fork at the compaction of sess-0. The replay of session/load
+# has the /compact prompt as one user chunk, as agy acp 1.5.24 does.
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
+< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"fork":{}}}}}
+> {"jsonrpc":"2.0","id":2,"method":"session/load","params":{"sessionId":"sess-0","cwd":"/work","mcpServers":[]}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-0","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"Hi."}}}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-0","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"/compact"}}}}
+< {"jsonrpc":"2.0","id":2,"result":{}}
+> {"jsonrpc":"2.0","id":3,"method":"session/fork","params":{"sessionId":"sess-0","cwd":"/work","mcpServers":[]}}
+< {"jsonrpc":"2.0","id":3,"result":{"sessionId":"sess-2"}}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"sess-2","prompt":[{"type":"text","text":"Again."}]}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-2","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Forked."}}}}
+< {"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn","usage":{"inputTokens":120,"outputTokens":7,"cachedReadTokens":100,"cachedWriteTokens":0}}}
