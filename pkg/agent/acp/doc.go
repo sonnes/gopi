@@ -64,18 +64,24 @@
 //     additionalDirectories. An agent that reads the skills of a
 //     workspace from that path, as the Antigravity CLI does, gets them.
 //   - A Deny rule with content and a BeforeTool hook check each call
-//     that asks for approval, before Approve. A hook that denies the
-//     call or changes it rejects the call, because ACP cannot change
-//     the input of a call. A call that the agent runs with no question
-//     does not reach them. So they need the Mode [permission.Default].
-//     With no Mode, the runner sets this mode, if [Modes] has an id for
-//     it. In another mode, or with no id, Start fails with
-//     [errors.ErrUnsupported]. They have two limits in the mode Default
-//     too. A call that the agent runs with no question in this mode,
-//     such as a read of a file on some agents, does not reach them. A
-//     rule reads the input keys of gopi, such as command and path. A
-//     call with other input keys does not match it, unless [InputKeys]
-//     maps them.
+//     that asks for approval, before Approve. A rule that matches the
+//     call rejects it. A hook that denies the call or changes it rejects
+//     the call, because ACP cannot change the input of a call. A call
+//     that the agent runs with no question does not reach them. So a
+//     config with such a check runs the agent in the mode id of
+//     [permission.Default] in each Mode, because in that mode the agent
+//     asks about each edit and each command. The Mode of the config then
+//     answers each question that the checks pass. [permission.Bypass]
+//     allows the call. [permission.AcceptEdits] allows a read, and an
+//     edit that is not on a protected path. [permission.Default], or no
+//     Mode, asks Approve. If [Modes] has no id for [permission.Default],
+//     Start fails with [errors.ErrUnsupported]. The checks have three
+//     limits. A call that the agent runs with no question in its mode
+//     default, such as a read of a file by the Antigravity CLI, does not
+//     reach them. Each edit and each command has one more round trip,
+//     for the question. A rule reads the input keys of gopi, such as
+//     command and path. A call with other input keys does not match it,
+//     unless [InputKeys] maps them.
 //
 // Start fails with an error that wraps [errors.ErrUnsupported] and
 // names the field for a hook at another point than BeforeTool, for Limits, for AutoCompact, for

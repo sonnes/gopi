@@ -251,21 +251,32 @@ type config struct {
 	// state gives the state of the agent to the BeforeTool hooks. Nil
 	// gives the zero state, for a process that runs no turn.
 	state func() agent.State
+	// answer is the mode of gopi that answers each question of the
+	// agent after the checks of a guarded config. The default is
+	// [permission.Default], which asks the approve function.
+	answer permission.Mode
 }
 
 // newConfig returns the config of c with o. It fails for a field of c
 // that ACP cannot honor. Dir and AddDirs become absolute paths, because
 // ACP needs an absolute cwd and absolute additionalDirectories. An
-// empty Dir is the working folder of the process. A config with no Mode
-// and a check of each call, which [guarded] reports, gets the mode
-// [permission.Default] if o has an id for it.
+// empty Dir is the working folder of the process.
+//
+// A config with a check of each call, which [guarded] reports, runs the
+// agent in the mode [permission.Default] if o has an id for it, because
+// in that mode the agent asks about each edit and each command. The Mode
+// of c then answers the questions: see [conn.ask]. A config with no
+// check runs the agent in the mode of its Mode.
 func newConfig(o options, c agent.Config) (config, error) {
-	if _, err := permission.ParseMode(string(c.Mode)); err != nil {
+	answer, err := permission.ParseMode(string(c.Mode))
+	if err != nil {
 		return config{}, fmt.Errorf("%s: %w", o.name, err)
 	}
 	_, hasDefault := o.modes[permission.Default]
-	if c.Mode == "" && guarded(c) && hasDefault {
+	if guarded(c) && hasDefault {
 		c.Mode = permission.Default
+	} else {
+		answer = permission.Default
 	}
 	if err := unsupported(c); err != nil {
 		return config{}, fmt.Errorf("%s: %w", o.name, err)
@@ -287,6 +298,7 @@ func newConfig(o options, c agent.Config) (config, error) {
 	return config{
 		Config:  c,
 		options: o,
+		answer:  answer,
 	}, nil
 }
 
@@ -304,10 +316,11 @@ func guarded(c agent.Config) bool {
 // unsupported returns an error that wraps [errors.ErrUnsupported] and
 // names the first field of c that ACP cannot honor. ACP has no call to
 // limit the paths of the agent, to set the size of a compaction, or to
-// remove a tool. A Deny rule with content and a BeforeTool hook work
-// only in the mode Default, because the runner checks a call when the
-// agent asks about it. In another mode, and in the default mode of an
-// agent with no Mode, the agent can run calls with no question.
+// remove a tool. A Deny rule with content and a BeforeTool hook need
+// the agent in the mode Default, because the runner checks a call when
+// the agent asks about it. [newConfig] sets this mode if the [Modes] map
+// has an id for it. Without the id, the agent can run calls with no
+// question.
 func unsupported(c agent.Config) error {
 	limits := c.Limits != (permission.Limits{})
 	wholeTool := slices.ContainsFunc(c.Deny, func(rule string) bool {

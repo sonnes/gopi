@@ -13,7 +13,10 @@
 //   - Mode maps to the modes of agy: [permission.Default] to "default",
 //     [permission.AcceptEdits] to "accept-edits", and [permission.Bypass]
 //     to "auto". The "auto" mode still asks before an action that cannot
-//     be undone.
+//     be undone. A session with a Deny rule with content or a BeforeTool
+//     hook runs agy in "default", and the Mode of gopi answers each
+//     question, as the [acp] package says. agy 1.5.24 reads a file with
+//     no question in "default", so a read does not reach the rules.
 //   - A tool of agy gets a gopi name from a table, such as run_command
 //     to bash and view_file to read_file. A tool that the table does not
 //     have gets the name of its ACP kind, or its agy name.

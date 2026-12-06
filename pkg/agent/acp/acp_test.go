@@ -673,6 +673,142 @@ func TestRunBeforeToolHook(t *testing.T) {
 	}
 }
 
+// TestRunRulesEachMode runs a session with rules in each mode. The
+// agent runs in its mode default, so it asks about each call. The
+// runner checks the rules first, then answers by the mode of gopi.
+func TestRunRulesEachMode(t *testing.T) {
+	let := func(_ context.Context, _ agent.State, c ai.ToolCall) (ai.ToolCall, error) {
+		return c, nil
+	}
+	deny := func(_ context.Context, _ agent.State, c ai.ToolCall) (ai.ToolCall, error) {
+		return c, agent.Deny("no")
+	}
+	ask := func(_ context.Context, _ agent.State, c ai.ToolCall) (ai.ToolCall, error) {
+		return c, agent.Ask("the rule asks")
+	}
+	tests := []struct {
+		name        string
+		mode        permission.Mode
+		trace       string
+		hook        agent.BeforeToolFunc
+		deny        []string
+		wantError   bool
+		wantReasons []string
+	}{
+		{
+			name:        "default: a hook lets an edit go on, and the edit asks",
+			mode:        permission.Default,
+			trace:       "hook_allow.trace",
+			hook:        let,
+			wantReasons: []string{"Write a.txt"},
+		},
+		{
+			name:      "default: a hook denies an edit",
+			mode:      permission.Default,
+			trace:     "hook_deny.trace",
+			hook:      deny,
+			wantError: true,
+		},
+		{
+			name:  "acceptEdits: a hook lets an edit go on, and the edit runs",
+			mode:  permission.AcceptEdits,
+			trace: "hook_allow.trace",
+			hook:  let,
+		},
+		{
+			name:        "acceptEdits: a hook lets a command go on, and the command asks",
+			mode:        permission.AcceptEdits,
+			trace:       "rules_exec_allow.trace",
+			hook:        let,
+			wantReasons: []string{"Run rm victim.txt"},
+		},
+		{
+			name:        "acceptEdits: an edit of a protected path asks",
+			mode:        permission.AcceptEdits,
+			trace:       "rules_edit_protected.trace",
+			hook:        let,
+			wantReasons: []string{"Write .git/config"},
+		},
+		{
+			name:      "acceptEdits: a hook denies an edit",
+			mode:      permission.AcceptEdits,
+			trace:     "hook_deny.trace",
+			hook:      deny,
+			wantError: true,
+		},
+		{
+			name:  "bypassPermissions: a hook lets an edit go on, and the edit runs",
+			mode:  permission.Bypass,
+			trace: "hook_allow.trace",
+			hook:  let,
+		},
+		{
+			name:  "bypassPermissions: a hook lets a command go on, and the command runs",
+			mode:  permission.Bypass,
+			trace: "rules_exec_allow.trace",
+			hook:  let,
+		},
+		{
+			name:      "bypassPermissions: a hook denies an edit",
+			mode:      permission.Bypass,
+			trace:     "hook_deny.trace",
+			hook:      deny,
+			wantError: true,
+		},
+		{
+			name:        "bypassPermissions: a hook asks, and only the hook asks",
+			mode:        permission.Bypass,
+			trace:       "hook_allow.trace",
+			hook:        ask,
+			wantReasons: []string{"the rule asks"},
+		},
+		{
+			name:      "bypassPermissions: a Deny rule with content denies a command",
+			mode:      permission.Bypass,
+			trace:     "rules_exec_deny.trace",
+			deny:      []string{"bash(rm *)"},
+			wantError: true,
+		},
+		{
+			name:  "bypassPermissions: a Deny rule with content lets another command run",
+			mode:  permission.Bypass,
+			trace: "rules_exec_allow.trace",
+			deny:  []string{"bash(git push *)"},
+		},
+	}
+	modes := Modes(map[permission.Mode]string{
+		permission.Default:     "default",
+		permission.AcceptEdits: "accept-edits",
+		permission.Bypass:      "auto",
+	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useTraces(t, tt.trace)
+			var reasons []string
+			c := agent.Config{
+				Mode: tt.mode,
+				Deny: tt.deny,
+				Approve: func(_ context.Context, req agent.ApprovalRequest) (agent.Decision, error) {
+					reasons = append(reasons, req.Reason)
+					return agent.Decision{Allow: true}, nil
+				},
+			}
+			if tt.hook != nil {
+				c.Hooks = []agent.Hook{agent.BeforeTool(tt.hook)}
+			}
+			r := startAgent(t, c, modes)
+
+			_, err := run(t, r, "Hi.")
+
+			require.NoError(t, err)
+			msgs := messages(r)
+			require.Len(t, msgs, 2)
+			assert.Equal(t, tt.wantError, msgs[1].IsError)
+			assert.Equal(t, tt.wantReasons, reasons)
+		})
+	}
+}
+
 func TestRunInputKeys(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -1883,28 +2019,12 @@ func TestStartRejects(t *testing.T) {
 			wantText: "AfterTool",
 		},
 		{
-			name: "a BeforeTool hook in a mode that asks for less",
-			config: agent.Config{
-				Mode:  permission.AcceptEdits,
-				Hooks: []agent.Hook{beforeTool()},
-			},
-			wantText: "BeforeTool",
-		},
-		{
 			name: "a BeforeTool hook with no mode and no id for the mode default",
 			config: agent.Config{
 				Hooks: []agent.Hook{beforeTool()},
 			},
 			opts:     []Option{noDefault},
 			wantText: "BeforeTool",
-		},
-		{
-			name: "a deny rule with content in a mode that asks for less",
-			config: agent.Config{
-				Mode: permission.AcceptEdits,
-				Deny: []string{"bash(git push *)"},
-			},
-			wantText: "bash(git push *)",
 		},
 		{
 			name: "a deny rule with content, no mode, and no id for the mode default",
@@ -1929,16 +2049,21 @@ func TestStartRejects(t *testing.T) {
 	}
 }
 
-func TestStartKeepsADenyRuleWithContent(t *testing.T) {
-	_, err := Driver(testCommand).Start(context.Background(), agent.Config{
-		SessionID: "s1",
-		Dir:       t.TempDir(),
-		Tools:     allTools,
-		Mode:      permission.Default,
-		Deny:      []string{"bash(git push *)"},
-	})
+func TestStartKeepsRulesInEachMode(t *testing.T) {
+	for _, mode := range []permission.Mode{permission.Default, permission.AcceptEdits, permission.Bypass} {
+		t.Run(string(mode), func(t *testing.T) {
+			_, err := Driver(testCommand).Start(context.Background(), agent.Config{
+				SessionID: "s1",
+				Dir:       t.TempDir(),
+				Tools:     allTools,
+				Mode:      mode,
+				Deny:      []string{"bash(git push *)"},
+				Hooks:     []agent.Hook{beforeTool()},
+			})
 
-	require.NoError(t, err, "in the mode Default, the Approve function checks a rule with content")
+			require.NoError(t, err, "the runner checks the rules at each question of the agent")
+		})
+	}
 }
 
 func TestDriverCLI(t *testing.T) {

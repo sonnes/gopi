@@ -12,6 +12,7 @@ import (
 	"github.com/sonnes/gopi/pkg/agent/internal/cliproc"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/permission"
+	"github.com/sonnes/gopi/pkg/tool"
 )
 
 // inboxSize is the number of messages that the reader holds for the
@@ -44,6 +45,12 @@ type conn struct {
 	// hooks are the BeforeTool hooks that check each call of a
 	// permission request before approve.
 	hooks []agent.Hook
+	// deny are the Deny rules of the config. A rule with content
+	// rejects each call of a permission request that it matches.
+	deny []string
+	// mode is the mode of gopi that answers a permission request
+	// after the checks. See [conn.ask].
+	mode permission.Mode
 	// state gives the state of the agent to the hooks.
 	state func() agent.State
 	// dir is the working directory of the session. The safety check of
@@ -92,6 +99,8 @@ func dial(name string, p cliproc.Pipes, cfg config) *conn {
 		done:      make(chan struct{}),
 		approve:   cfg.Approve,
 		hooks:     cfg.Hooks,
+		deny:      cfg.Deny,
+		mode:      cfg.answer,
 		state:     cfg.state,
 		dir:       cfg.Dir,
 		toolName:  cfg.toolName,
@@ -266,17 +275,23 @@ func (c *conn) decide(run context.Context, m message) {
 	})
 }
 
-// ask asks the approve function about the call of p, and reports
-// whether the call can run. An Always decision allows only this call,
-// because the host keeps the rule of Always. So gopi stays the one owner
-// of the rules. An agent that offers only allow_always keeps a rule of
-// its own after an allow.
+// ask reports whether the call of p can run. An Always decision allows
+// only this call, because the host keeps the rule of Always. So gopi
+// stays the one owner of the rules. An agent that offers only
+// allow_always keeps a rule of its own after an allow.
 //
-// The BeforeTool hooks check the call first, as [agent.RunBeforeTool]
-// runs them. A hook that denies the call, or that changes it, rejects
-// the call, because ACP cannot change the input of a call.
+// The checks come first. A Deny rule with content that matches the call
+// rejects it. Then the BeforeTool hooks check the call, as
+// [agent.RunBeforeTool] runs them. A hook that denies the call, or that
+// changes it, rejects the call, because ACP cannot change the input of
+// a call. Then the mode of gopi decides, as [conn.runs] says. A call
+// that the mode does not run goes to the approve function.
 func (c *conn) ask(ctx context.Context, p permissionParams) (bool, error) {
 	call, title := c.permissionCall(p.ToolCall)
+	match, _, err := permission.Rules{Deny: c.deny}.Check(call, c.dir)
+	if err != nil || match == permission.DenyMatch {
+		return false, err
+	}
 	if len(c.hooks) > 0 {
 		next, err := agent.RunBeforeTool(ctx, c.hooks, c.state, c.approve, call)
 		if err != nil {
@@ -287,19 +302,51 @@ func (c *conn) ask(ctx context.Context, p permissionParams) (bool, error) {
 			return false, nil
 		}
 	}
+	safety := permission.EditsProtected(call, c.dir)
+	if c.runs(call, safety) {
+		return true, nil
+	}
 	if c.approve == nil {
 		return false, nil
 	}
 	req := agent.ApprovalRequest{
 		Call:   call,
 		Reason: title,
-		Safety: permission.EditsProtected(call, c.dir),
+		Safety: safety,
 	}
 	d, err := c.approve(ctx, req)
 	if err != nil {
 		return false, err
 	}
 	return d.Allow && d.Input == nil, nil
+}
+
+// runs reports whether the mode of gopi runs call with no question to
+// the approve function. [permission.Bypass] runs each call.
+// [permission.AcceptEdits] runs a read and an edit, except an edit of a
+// protected path, which safety reports. [permission.Default] runs no
+// call, because the agent in this mode asks only about the calls that
+// the mode Default of gopi asks about, or about fewer.
+func (c *conn) runs(call ai.ToolCall, safety bool) bool {
+	switch c.mode {
+	case permission.Bypass:
+		return true
+	case permission.AcceptEdits:
+		kind := kindOf(call.Name)
+		readOrEdit := kind == tool.KindRead || kind == tool.KindEdit
+		return readOrEdit && !safety
+	}
+	return false
+}
+
+// kindOf returns the kind of the well-known tool with the gopi name, or
+// [tool.KindOther].
+func kindOf(name string) tool.Kind {
+	k, ok := tool.Lookup(name)
+	if !ok || k.Name != name {
+		return tool.KindOther
+	}
+	return k.Kind
 }
 
 // setRun sets the context of the active run, or nil after the run.
