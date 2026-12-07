@@ -1250,3 +1250,88 @@ func TestApproveSafetyCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestRulesCheckEachApprovalRequest(t *testing.T) {
+	denyRm := []string{"Bash(rm *)"}
+	isRm := func(c ai.ToolCall) bool {
+		return strings.Contains(string(c.Input), `"rm `)
+	}
+	tests := []struct {
+		name   string
+		file   string
+		config agent.Config
+		// approve answers the approve function. Nil gives no function.
+		approve func(ai.ToolCall) agent.Decision
+		// wantAsked are the commands that reach the approve function.
+		wantAsked []string
+	}{
+		{
+			name: "a Deny rule declines a command that it matches, and the mode bypass accepts the next",
+			file: "rules_bypass.trace",
+			config: agent.Config{
+				Mode: permission.Bypass,
+				Deny: denyRm,
+			},
+		},
+		{
+			name: "a BeforeTool hook that denies a call declines it",
+			file: "rules_bypass.trace",
+			config: agent.Config{
+				Mode: permission.Bypass,
+				Hooks: []agent.Hook{agent.BeforeTool(func(_ context.Context, _ agent.State, c ai.ToolCall) (ai.ToolCall, error) {
+					if isRm(c) {
+						return c, agent.Deny("no rm")
+					}
+					return c, nil
+				})},
+			},
+		},
+		{
+			name: "an Ask of a BeforeTool hook asks the approve function",
+			file: "rules_bypass.trace",
+			config: agent.Config{
+				Mode: permission.Bypass,
+				Hooks: []agent.Hook{agent.BeforeTool(func(_ context.Context, _ agent.State, c ai.ToolCall) (ai.ToolCall, error) {
+					return c, agent.Ask("ask each call")
+				})},
+			},
+			approve: func(c ai.ToolCall) agent.Decision {
+				return agent.Decision{Allow: !isRm(c)}
+			},
+			wantAsked: []string{"rm b.txt", "touch d.txt"},
+		},
+		{
+			name: "the mode default asks the approve function about a call that the rules pass",
+			file: "rules_default.trace",
+			config: agent.Config{
+				Mode: permission.Default,
+				Deny: denyRm,
+			},
+			approve: func(ai.ToolCall) agent.Decision {
+				return agent.Decision{Allow: true}
+			},
+			wantAsked: []string{"touch d.txt"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useTraces(t, []string{tt.file})
+			var asked []string
+			if tt.approve != nil {
+				tt.config.Approve = func(_ context.Context, req agent.ApprovalRequest) (agent.Decision, error) {
+					var in struct{ Command string }
+					require.NoError(t, json.Unmarshal(req.Call.Input, &in))
+					asked = append(asked, in.Command)
+					return tt.approve(req.Call), nil
+				}
+			}
+			a := newAgent(t, tt.config)
+
+			events, _, err := collect(a.Run(context.Background(), session.Text("Remove b.txt, then touch d.txt.")))
+			require.NoError(t, err, "the trace matches the decisions")
+			emittest.CheckEvents(t, events)
+			checkLog(t, a)
+			assert.Equal(t, tt.wantAsked, asked)
+		})
+	}
+}

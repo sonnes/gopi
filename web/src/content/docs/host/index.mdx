@@ -120,7 +120,7 @@ A call waits until `Confirm` or the end of its run, and after the run `Confirm` 
 
 The `Mode` of the config decides the calls that need a person. With `permission.AcceptEdits`, an edit runs and a command asks. With `permission.Bypass`, no call asks. If no person answers, confirm from `Events`, or pick a mode that asks for no call.
 
-The host checks the rules before a call waits. A `Deny` rule blocks the call, and an `Ask` rule makes it wait in each mode. An `Allow` rule runs the call with no person, unless the call is a safety check, such as an edit of `.git/hooks`. A Codex session ignores the rules hook, so on Codex the host checks only the calls that Codex asks about.
+The host checks the rules before a call waits. A `Deny` rule blocks the call, and an `Ask` rule makes it wait in each mode. An `Allow` rule runs the call with no person, unless the call is a safety check, such as an edit of `.git/hooks`. A Codex session runs the rules hook before each command and each file change.
 
 A waiting call has `Rule`, the exact rule of the call, such as `Bash(go test ./...)`. If the person confirms with `Always: true`, the host keeps the rule as a grant of the session. The grant allows the same call with no person, also after a restart. A safety check and a call that an `Ask` rule matches have no `Rule`, so do not offer Always for them.
 

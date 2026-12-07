@@ -95,3 +95,34 @@ func permissions(c agent.Config) (approvalPolicy, sandboxMode) {
 	}
 	return policy, ""
 }
+
+// guarded reports if c has a check of each call: a Deny rule, or a
+// BeforeTool hook. The agent then runs the checks at each approval
+// request, and the policy "untrusted" makes the CLI ask about each
+// command and each file change.
+func guarded(c agent.Config) bool {
+	hook := slices.ContainsFunc(c.Hooks, func(h agent.Hook) bool {
+		_, ok := h.(agent.BeforeToolHook)
+		return ok
+	})
+	return len(c.Deny) > 0 || hook
+}
+
+// answerPolicy returns the policy of gopi that answers each approval
+// request of a guarded config c after its hooks: the Deny rules, the
+// Limits, and the roots of c, in the Mode of c. With no Mode, the policy
+// is [permission.Default], so a call that the mode default of gopi asks
+// about goes to the approve function.
+func answerPolicy(c agent.Config) permission.Policy {
+	mode := c.Mode
+	if mode == "" {
+		mode = permission.Default
+	}
+	return permission.Policy{
+		Mode:   mode,
+		Rules:  permission.Rules{Deny: c.Deny},
+		Limits: c.Limits,
+		Dir:    c.Dir,
+		Roots:  append([]string{"."}, c.AddDirs...),
+	}
+}

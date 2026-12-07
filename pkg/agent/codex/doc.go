@@ -68,16 +68,12 @@
 //   - Each folder of AddDirs is a writable root of the workspace-write
 //     sandbox, as Dir is. The read-only sandbox stays read-only, and
 //     the full access sandbox has no limits.
-//   - The agent ignores Compaction, Idle, Wake, Hooks, Deny, Tools,
-//     and ToolNames. Codex has no hook callback over its protocol and
-//     no rules for each tool, so the agent cannot run a hook or block a
-//     tool. The CLI runs only its own tools, and the model sees each
-//     tool of the CLI and of MCP. An approval request still reaches
-//     Approve, so a caller can check its own rules there.
-//   - The CLI asks Approve only for a call that its approval policy
-//     does not trust. So a disallowedTools entry with content, such as
-//     "Bash(git push *)", applies only to a call that asks for
-//     approval. A call that the policy trusts runs with no check.
+//   - The agent ignores Compaction, Idle, Wake, Tools, and ToolNames,
+//     and each hook point other than BeforeTool. Codex has no hook
+//     callback over its protocol and no list of tools. The CLI runs only
+//     its own tools, and the model sees each tool of the CLI and of MCP.
+//   - A Deny rule and a BeforeTool hook check each approval request,
+//     before Approve. See "Rules and Hooks" below.
 //
 // The Mode sets the approval policy and the sandbox of the thread:
 //
@@ -97,6 +93,37 @@
 //     function, so that the CLI asks before a command that is not known
 //     to be safe. Without Approve, the policy is "never", because the
 //     agent has nobody to ask.
+//
+// # Rules and Hooks
+//
+// A config with a Deny rule or a BeforeTool hook runs the thread with
+// the policy "untrusted" in each Mode. In this policy, Codex 0.163 asks
+// about each command and each file change. The sandbox of the Mode
+// stays. At each approval request, the agent checks the call in this
+// order:
+//
+//  1. If a Deny rule matches the call, the agent declines it.
+//  2. The BeforeTool hooks check the call, as [agent.RunBeforeTool] runs
+//     them. An Ask of a hook asks Approve. If a hook denies the call or
+//     changes its input, the agent declines it, because Codex cannot
+//     change the input of an action.
+//  3. The [permission.Policy] of the Mode, the Deny rules, the Limits,
+//     and the roots decides the call. A call that the policy allows
+//     runs. Approve decides each other call. With no Mode, the policy
+//     uses [permission.Default].
+//
+// Codex runs an accepted command with no sandbox. So in the accept
+// edits mode, a command that is not read-only asks Approve, and the
+// sandbox of the mode does not apply to it. A config with these checks
+// in the bypass mode and the limit BlockWritesOutside or Fence fails
+// [Durable] with [errors.ErrUnsupported], because the agent accepts
+// each command in that mode.
+//
+// A rule reads the command of the model. Codex runs each command in a
+// shell wrapper, such as /bin/zsh -lc 'rm b.txt', and the bash call of
+// the agent has the script of the wrapper as its command. A call that
+// Codex runs with no approval request, such as a web search, does not
+// reach the checks.
 //
 // Codex has no control for reads outside the roots, so a config with
 // the limit BlockReadsOutside fails [Durable] with

@@ -428,6 +428,31 @@ func TestDriverRejects(t *testing.T) {
 			unsupported: true,
 			errText:     "codex: the limit BlockReadsOutside: Codex has no control for reads outside the roots: unsupported operation",
 		},
+		{
+			name: "a Deny rule in the mode bypass with the fence",
+			config: agent.Config{
+				Mode:   permission.Bypass,
+				Limits: permission.Limits{Fence: true},
+				Deny:   []string{"Bash(rm *)"},
+			},
+			unsupported: true,
+			errText:     "codex: Deny or a BeforeTool hook in the mode bypassPermissions with the limit Fence or BlockWritesOutside: Codex runs an accepted command outside its sandbox: unsupported operation",
+		},
+		{
+			name: "a Deny rule in the mode bypass with a block on writes",
+			config: agent.Config{
+				Mode:   permission.Bypass,
+				Limits: permission.Limits{BlockWritesOutside: true},
+				Deny:   []string{"Bash(rm *)"},
+			},
+			unsupported: true,
+			errText:     "codex: Deny or a BeforeTool hook in the mode bypassPermissions with the limit Fence or BlockWritesOutside: Codex runs an accepted command outside its sandbox: unsupported operation",
+		},
+		{
+			name:    "a Deny rule that does not parse",
+			config:  agent.Config{Deny: []string{"Bash(rm *"}},
+			errText: `codex: permission: rule "Bash(rm *": the content has no closing parenthesis`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -450,13 +475,12 @@ func TestDriverIgnoresWhatCodexCannotEnforce(t *testing.T) {
 		Mode:      permission.Default,
 		Effort:    ai.ThinkingHigh,
 		Hooks:     []agent.Hook{stopHook{}, agent.BaseHook{}},
-		Deny:      []string{"apply_patch", "bash(rm *"},
 		Tools:     []tool.Tool{tool.Func("lookup", nil)},
 		ToolNames: []string{"lookup", "mcp__docs__search"},
 	})
 
 	_, msgs, err := collect(a.Run(context.Background(), session.Text("Say hello.")))
-	require.NoError(t, err, "the thread gets no hooks, the Deny rules, or the tools")
+	require.NoError(t, err, "the thread gets no hooks at other points than BeforeTool, and no tools")
 	require.Len(t, msgs, 1)
 	assert.Equal(t, "Hello", msgs[0].Text())
 }
@@ -655,4 +679,60 @@ func TestAnEditOfTheAgentFileReachesTheNextStart(t *testing.T) {
 	require.Len(t, prompts, 2, "each start writes the role of its definitions")
 	assert.True(t, slices.ContainsFunc(prompts, func(p string) bool { return strings.Contains(p, "Second.") }),
 		"the second start reads the edit")
+}
+
+func TestDriverRulesAskForEachCall(t *testing.T) {
+	beforeTool := agent.BeforeTool(func(_ context.Context, _ agent.State, c ai.ToolCall) (ai.ToolCall, error) {
+		return c, nil
+	})
+	tests := []struct {
+		name        string
+		config      agent.Config
+		wantPolicy  approvalPolicy
+		wantSandbox sandboxMode
+	}{
+		{
+			name: "a Deny rule in the mode bypass asks for each call and keeps the sandbox",
+			config: agent.Config{
+				Mode: permission.Bypass,
+				Deny: []string{"Bash(rm *)"},
+			},
+			wantPolicy:  approvalUntrusted,
+			wantSandbox: sandboxDangerFullAccess,
+		},
+		{
+			name: "a Deny rule in the mode accept edits asks for each call and keeps the sandbox",
+			config: agent.Config{
+				Mode: permission.AcceptEdits,
+				Deny: []string{"Bash(rm *)"},
+			},
+			wantPolicy:  approvalUntrusted,
+			wantSandbox: sandboxWorkspaceWrite,
+		},
+		{
+			name: "a BeforeTool hook with no mode and no approve function asks for each call",
+			config: agent.Config{
+				Hooks: []agent.Hook{beforeTool},
+			},
+			wantPolicy: approvalUntrusted,
+		},
+		{
+			name: "a hook at another point keeps the policy of the mode",
+			config: agent.Config{
+				Mode:  permission.Bypass,
+				Hooks: []agent.Hook{stopHook{}},
+			},
+			wantPolicy:  approvalNever,
+			wantSandbox: sandboxDangerFullAccess,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := startAgent(t, Driver(), tt.config)
+
+			p := a.threadParams(configOf(t, a), "", nil)
+			assert.Equal(t, tt.wantPolicy, p.ApprovalPolicy)
+			assert.Equal(t, tt.wantSandbox, p.Sandbox)
+		})
+	}
 }

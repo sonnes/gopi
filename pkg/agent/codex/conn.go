@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -51,6 +52,9 @@ type conn struct {
 
 	// approve answers the approval requests, or is nil.
 	approve agent.ApproveFunc
+	// checks check each approval request before approve, or is nil for
+	// a config that [guarded] does not report.
+	checks *checks
 	// dir is the working directory of the thread. A relative path of an
 	// approval request is in it.
 	dir string
@@ -151,17 +155,18 @@ const (
 	methodFileChangeApproval = "item/fileChange/requestApproval"
 )
 
-// answer responds to a request from the server. The approve function
-// answers an approval request in its own goroutine, so that the reader
-// goes on. Without it, or without the call of the request, the agent
-// declines. It grants no extra permissions. Every other request gets a
-// method-not-found error.
+// answer responds to a request from the server. The checks and the
+// approve function answer an approval request in their own goroutine,
+// so that the reader goes on. Without both, or without the call of the
+// request, the agent declines. It grants no extra permissions. Every
+// other request gets a method-not-found error.
 func (c *conn) answer(m message) {
 	res := response{ID: m.ID}
 	switch m.Method {
 	case methodCommandApproval, methodFileChangeApproval:
 		call, known := c.approvalCall(m)
-		if c.approve != nil && known {
+		decides := c.approve != nil || c.checks != nil
+		if decides && known {
 			go c.decide(m.ID, call, approvalReason(m))
 			return
 		}
@@ -214,29 +219,89 @@ func approvalReason(m message) string {
 	return p.Reason
 }
 
-// decide sends the decision of the approve function on call, as the
-// response to the request id, with reason in the request. If the
-// function fails, or the decision changes the input, the agent declines.
+// decide sends the decision on call, as the response to the request
+// id, with reason in the request. The checks decide first, then the
+// approve function. If the function fails, or the decision changes the
+// input, the agent declines.
 func (c *conn) decide(id json.RawMessage, call ai.ToolCall, reason string) {
-	// Codex sends no type of check. gopi finds the safety check with
-	// its list of protected paths.
-	req := agent.ApprovalRequest{
-		Call:   call,
-		Reason: reason,
-		Safety: permission.EditsProtected(call, c.dir),
-	}
-	d, err := c.approve(c.ctx, req)
-	declined := err != nil || !d.Allow || d.Input != nil
-	// An Always decision accepts only this call. The caller keeps the
-	// rule of Always, as the host does.
-	decision := decisionAccept
-	if declined {
-		decision = decisionDecline
+	decision := decisionDecline
+	if c.allows(call, reason) {
+		decision = decisionAccept
 	}
 	_ = c.write(response{
 		ID:     id,
 		Result: decisionResult(decision),
 	})
+}
+
+// allows reports whether call can run. The checks of a guarded config
+// come first, as [checks.run] says. A call that the checks do not
+// decide goes to the approve function. Without the function, the call
+// does not run.
+func (c *conn) allows(call ai.ToolCall, reason string) bool {
+	// Codex sends no type of check. gopi finds the safety check with
+	// its list of protected paths.
+	safety := permission.EditsProtected(call, c.dir)
+	if c.checks != nil {
+		allowed, decided := c.checks.run(c.ctx, c.approve, call)
+		if decided {
+			return allowed
+		}
+	}
+	if c.approve == nil {
+		return false
+	}
+	req := agent.ApprovalRequest{
+		Call:   call,
+		Reason: reason,
+		Safety: safety,
+	}
+	d, err := c.approve(c.ctx, req)
+	// An Always decision accepts only this call. The caller keeps the
+	// rule of Always, as the host does.
+	return err == nil && d.Allow && d.Input == nil
+}
+
+// checks are the checks of a guarded config at each approval request.
+type checks struct {
+	// hooks are the hooks of the config. Only the BeforeTool hooks run.
+	hooks []agent.Hook
+	// state gives the state of the agent to the hooks.
+	state func() agent.State
+	// answer is the policy of gopi that decides a call that the hooks
+	// pass. See [answerPolicy].
+	answer permission.Policy
+}
+
+// run checks call, and reports whether it can run. decided is false if
+// the approve function must decide. A Deny rule that matches the call
+// declines it. Then the BeforeTool hooks check the call, as
+// [agent.RunBeforeTool] runs them, with approve for an Ask. A hook that
+// denies the call, or that changes it, declines the call, because Codex
+// cannot change the input of a call. Then the mode of answer runs a
+// call that it allows, and asks approve about the rest.
+//
+// The policy "untrusted" runs an accepted command with no sandbox. So
+// the mode of answer accepts a command only in [permission.Bypass], and
+// a read-only command, as the policy of gopi decides it.
+func (k *checks) run(ctx context.Context, approve agent.ApproveFunc, call ai.ToolCall) (allowed, decided bool) {
+	d := k.answer.Decide(call)
+	if d.Match == permission.DenyMatch {
+		return false, true
+	}
+	if len(k.hooks) > 0 {
+		next, err := agent.RunBeforeTool(ctx, k.hooks, k.state, approve, call)
+		if err != nil {
+			return false, true
+		}
+		if !bytes.Equal(next.Input, call.Input) {
+			return false, true
+		}
+	}
+	if d.Match == permission.AllowMatch {
+		return true, true
+	}
+	return false, false
 }
 
 // The decisions of an approval response.

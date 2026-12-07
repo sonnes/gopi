@@ -813,7 +813,7 @@ func toolCall(it item) (ai.ToolCall, bool) {
 	switch it.Type {
 	case itemCommandExecution:
 		name = tool.Bash
-		input = map[string]string{"command": it.Command}
+		input = map[string]string{"command": shellScript(it.Command)}
 	case itemFileChange:
 		name = tool.ApplyPatch
 		input = map[string]json.RawMessage{"changes": orNull(it.Changes)}

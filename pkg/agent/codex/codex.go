@@ -84,6 +84,14 @@ type config struct {
 	// sandbox keeps the configured mode of the CLI.
 	policy  approvalPolicy
 	sandbox sandboxMode
+	// guarded is true if the config has a Deny rule or a BeforeTool
+	// hook, which [guarded] reports. The policy is then "untrusted", and
+	// the agent checks each approval request with the rules, the hooks,
+	// and answer.
+	guarded bool
+	// answer decides each approval request of a guarded config that
+	// the rules and the hooks pass. See [answerPolicy].
+	answer permission.Policy
 	// set is the set of the plan, which the CLI gets in the folder of
 	// enc.
 	set def.Set
@@ -190,7 +198,24 @@ func newConfig(c agent.Config, opts []Option) (config, error) {
 			errors.ErrUnsupported,
 		)
 	}
+	if err := (permission.Rules{Deny: c.Deny}).Validate(); err != nil {
+		return config{}, fmt.Errorf("codex: %w", err)
+	}
 	cfg.policy, cfg.sandbox = permissions(c)
+	if !guarded(c) {
+		return cfg, nil
+	}
+	limited := c.Limits.BlockWritesOutside || c.Limits.Fence
+	if c.Mode == permission.Bypass && limited {
+		return config{}, fmt.Errorf(
+			"codex: Deny or a BeforeTool hook in the mode %s with the limit Fence or BlockWritesOutside: Codex runs an accepted command outside its sandbox: %w",
+			c.Mode,
+			errors.ErrUnsupported,
+		)
+	}
+	cfg.policy = approvalUntrusted
+	cfg.guarded = true
+	cfg.answer = answerPolicy(c)
 	return cfg, nil
 }
 
@@ -379,6 +404,13 @@ func (a *Agent) connect(ctx context.Context, cfg config) (*conn, string, error) 
 		return nil, "", fmt.Errorf("codex: start %s: %w", cmd.Path, err)
 	}
 	c = dial(p, cfg.Approve, cfg.Dir)
+	if cfg.guarded {
+		c.checks = &checks{
+			hooks:  cfg.Hooks,
+			state:  a.core.State,
+			answer: cfg.answer,
+		}
+	}
 	c.set = cfg.set
 	c.skillKey = key
 	method, params, forked, err := a.open(cfg, threadID, roles)

@@ -23,7 +23,7 @@ A CLI asks its [CLI agent](cli-agent.md) during a turn: an approval of a tool ca
 - A gopi hook that returns `agent.Ask` asks a person. The Claude Code agent asks its approve function inside the hook, as the loop does, so an ask gets the same answer on both drivers. Claude Code runs the call when a hook times out, so the agent gives the PreToolUse hook a time limit that is longer than a person takes to answer.
 - The Codex approve function runs in its own goroutine, so the reader goes on while a caller decides.
 - Claude Code calls the gopi hooks over the control protocol. The agent registers one callback for each hook event in `initialize`, so the CLI runs no command and needs no trust for a hook.
-- Codex has no hook callback over its protocol, and a hook of Codex is a command. So the Codex agent calls no gopi hook, ignores the hooks of its config, and needs no program other than `codex`. The cost: on Codex, only an approval request reaches the caller before a call runs.
+- Codex has no hook callback over its protocol, and a hook of Codex is a command. So the Codex agent runs a `BeforeTool` hook at an approval request, ignores the other hook points, and needs no program other than `codex`. The agent makes Codex ask about each command and each file change when the config has such a hook, so the hook sees each command and each file change. A call that Codex runs with no request, such as a web search, does not reach the hook.
 - A hook of a CLI agent gives text entries only, because a CLI takes only text context from a hook. Claude Code has no hook at a model call, so its driver rejects `BeforeCall` and `AfterCall`.
 - The Claude Code agent maps each hook point to the hook events of the CLI in one map.
 

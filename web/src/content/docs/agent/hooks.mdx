@@ -145,7 +145,7 @@ The same hooks run on Claude Code. Give them in the `Hooks` field of the config.
 | `AfterTurn`  | `PostToolBatch`                     |
 | `BeforeStop` | `Stop`                              |
 
-A hook at a point that the CLI does not have fails the start of the driver, `Durable`, and each run of an agent of `New`. The Hooks section of the [claude package docs](https://pkg.go.dev/github.com/sonnes/gopi/pkg/agent/claude#hdr-Hooks) gives the other rules. Codex calls no hook, and the Codex agent ignores `Hooks`. An ACP agent, such as `agy`, runs a `BeforeTool` hook only for a call that asks for approval, and rejects a hook at another point.
+A hook at a point that the CLI does not have fails the start of the driver, `Durable`, and each run of an agent of `New`. The Hooks section of the [claude package docs](https://pkg.go.dev/github.com/sonnes/gopi/pkg/agent/claude#hdr-Hooks) gives the other rules. The Codex agent runs a `BeforeTool` hook before each command and each file change, and ignores a hook at another point. An ACP agent, such as `agy`, runs a `BeforeTool` hook only for a call that asks for approval, and rejects a hook at another point.
 
 ## Related
 
