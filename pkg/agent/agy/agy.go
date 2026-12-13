@@ -94,7 +94,7 @@ func Driver(opts ...Option) agent.Driver {
 		acp.AuthFunc(authMethod),
 		acp.Env(o.env...),
 		acp.Modes(modes),
-		acp.ToolName(toolName),
+		acp.ToolCall(toolCall),
 		acp.InputKeys(inputKeys),
 	)
 	return driver{

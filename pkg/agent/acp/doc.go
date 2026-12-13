@@ -101,7 +101,8 @@
 // the text, the thinking, and each new call wait until the last open
 // call ends, so the log has each result before the next message. A
 // call with no result at the end of the turn gets an error result. An
-// update with input changes a call that has not started. A tool_call
+// update with input, a name, a kind, or a title changes a call that has
+// not started, and the driver maps its name and input again. A tool_call
 // with an ID that the turn has is an update of that call, and a
 // tool_call with no ID is dropped. The
 // result of session/prompt gives the stop reason of the last message,

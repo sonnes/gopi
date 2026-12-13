@@ -1,0 +1,16 @@
+stdiorr trace v1
+# A call_mcp_tool permission request denied by an MCP rule.
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
+< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}
+> {"jsonrpc":"2.0","id":2,"method":"authenticate","params":{"methodId":"gemini-api-key"}}
+< {"jsonrpc":"2.0","id":2,"result":{}}
+> {"jsonrpc":"2.0","id":3,"method":"session/new","params":{"cwd":"/work","mcpServers":[]}}
+< {"jsonrpc":"2.0","id":3,"result":{"sessionId":"sess-1","modes":{"currentModeId":"auto","availableModes":[{"id":"default","name":"Default"},{"id":"accept-edits","name":"Accept Edits"},{"id":"auto","name":"Auto"}]}}}
+> {"jsonrpc":"2.0","id":4,"method":"session/set_mode","params":{"sessionId":"sess-1","modeId":"default"}}
+< {"jsonrpc":"2.0","id":4,"result":{}}
+> {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"sess-1","prompt":[{"type":"text","text":"Hi."}]}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"Open browser","name":"call_mcp_tool","kind":"execute","status":"pending","rawInput":{"ServerName":"lw","ToolName":"browser_open","Arguments":{"url":"https://example.com"}}}}}
+< {"jsonrpc":"2.0","id":"1","method":"session/request_permission","params":{"sessionId":"sess-1","toolCall":{"toolCallId":"call-1"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}}
+> {"jsonrpc":"2.0","id":"1","result":{"outcome":{"outcome":"selected","optionId":"deny"}}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"failed","rawOutput":"Denied"}}}
+< {"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn"}}

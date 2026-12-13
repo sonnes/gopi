@@ -28,6 +28,7 @@ The program is `ExampleDriver` in `pkg/agent/acp`.
 ## Design
 
 - The driver is public, because the command, the sign-in method, the mode IDs, and the tool names are the only parts that differ between ACP agents. A driver for one agent, such as `agy`, sets them with options and adds no protocol code.
+- A driver maps the name and the input of each tool call, with the `ToolCall` option, before an event, a stored message, a rule, or a hook sees the call. So the Deny rules and the hooks of gopi match the calls of each ACP agent. `agy` sends each MCP tool as `call_mcp_tool` with the server, the tool, and the arguments in its input, so its driver gives the call the gopi MCP name and the arguments as the input.
 - `acp` and `agy` are Go modules of their own, as the providers under `pkg/ai` are. A program that does not run an ACP agent does not get their code.
 - ACP has no fixed mode IDs, so the `Modes` option maps each permission mode to the ID of the agent. A mode with no ID, or an ID that the session does not offer, fails the run with `errors.ErrUnsupported`. A session that lists no modes gets the ID, because ACP leaves the modes out of a resume, a load, and a fork.
 - If the agent accepts text for its system prompt in the `_meta` of `session/new`, the sections go there. Otherwise they go as text before the first prompt, because ACP v1 has no field for a system prompt.
@@ -47,7 +48,8 @@ The program is `ExampleDriver` in `pkg/agent/acp`.
 | Change how the updates of a turn become events | `pkg/agent/acp/run.go` |
 | Change the JSON-RPC connection or the approvals | `pkg/agent/acp/conn.go` |
 | Change the folder of the skills | `pkg/agent/acp/defs.go` |
-| Change the command, the modes, or the tool names of agy | `pkg/agent/agy/agy.go` |
+| Change the command or the modes of agy | `pkg/agent/agy/agy.go` |
+| Change how a tool call of agy maps to gopi | `pkg/agent/agy/names.go` |
 | Change the status or the sign-in of agy | `pkg/agent/agy/check.go`, `pkg/agent/agy/login.go` |
 
 ## Related Concepts

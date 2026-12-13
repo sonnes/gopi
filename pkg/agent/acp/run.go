@@ -32,7 +32,7 @@ type turn struct {
 	emitter   *cliagent.Emitter
 	sessionID string
 	model     string
-	toolName  func(name, kind string) string
+	toolCall  toolCallFunc
 	// commands gets each list of the commands of the agent, or is nil.
 	commands func([]command)
 	// used is the last count of the tokens in the context of the
@@ -57,6 +57,8 @@ type turn struct {
 	// index maps the ID of each pending call to its block in the open
 	// message.
 	index map[string]int
+	// fields maps the ID of each pending call to its merged wire fields.
+	fields map[string]toolCallFields
 	// seen holds the ID of each call of the turn, so a tool_call that
 	// comes again does not start the call again.
 	seen map[string]bool
@@ -299,11 +301,13 @@ func (t *turn) startTool(ctx context.Context, u update) error {
 	if t.seen == nil {
 		t.seen = make(map[string]bool)
 		t.index = make(map[string]int)
+		t.fields = make(map[string]toolCallFields)
 	}
 	t.seen[u.ToolCallID] = true
 	t.index[u.ToolCallID] = t.blocks
+	t.fields[u.ToolCallID] = u.toolCallFields
 	t.endBlock()
-	tc := toolCall(u.toolCallFields, t.toolName)
+	tc := toolCall(u.toolCallFields, t.toolCall)
 	t.emitter.Update(ai.Event{
 		Type:         ai.EventToolEnd,
 		ContentIndex: t.blocks,
@@ -323,6 +327,8 @@ func (t *turn) flush(ctx context.Context) error {
 	}
 	calls := t.pending
 	t.pending = nil
+	clear(t.index)
+	clear(t.fields)
 	if err := t.end(ctx, ai.StopReasonToolUse, nil); err != nil {
 		return err
 	}
@@ -333,17 +339,19 @@ func (t *turn) flush(ctx context.Context) error {
 	return nil
 }
 
-// amend gives the pending call of u the raw input of u, if u has one.
-// The call has not started, so its block in the open message changes.
+// amend merges the fields of u into the pending call of u, if u updates
+// the raw input, the name, the kind, or the title. The call has not
+// started, so its block in the open message changes.
 func (t *turn) amend(u update) {
-	if emptyJSON(u.RawInput) {
+	if !hasCallFields(u.toolCallFields) {
 		return
 	}
+	fields := merge(t.fields[u.ToolCallID], u.toolCallFields)
+	t.fields[u.ToolCallID] = fields
 	i := slices.IndexFunc(t.pending, func(tc ai.ToolCall) bool {
 		return tc.ID == u.ToolCallID
 	})
-	tc := t.pending[i]
-	tc.Input = u.RawInput
+	tc := toolCall(fields, t.toolCall)
 	t.pending[i] = tc
 	t.emitter.Update(ai.Event{
 		Type:         ai.EventToolEnd,
@@ -470,15 +478,25 @@ func final(status string) bool {
 	return status == statusCompleted || status == statusFailed
 }
 
-// toolCall returns the gopi call of the ACP call f. The name is the
-// name of toolName, or of [defaultToolName] if toolName gives "". The
-// input is the raw input of f, or an empty object.
-func toolCall(f toolCallFields, toolName func(name, kind string) string) ai.ToolCall {
-	input := f.RawInput
-	if len(input) == 0 || string(input) == "null" {
-		input = json.RawMessage(`{}`)
+// hasCallFields reports whether f carries a non-empty raw input, title,
+// name, or kind.
+func hasCallFields(f toolCallFields) bool {
+	return !emptyJSON(f.RawInput) ||
+		f.Title != "" ||
+		f.Name != "" ||
+		f.Kind != ""
+}
+
+// toolCall returns the gopi call of the ACP call f. mapCall maps the
+// name and the input of f; if mapCall is nil or returns "", the name
+// comes from [defaultToolName]. An empty or null input becomes {}.
+func toolCall(f toolCallFields, mapCall toolCallFunc) ai.ToolCall {
+	input := normalizeInput(f.RawInput)
+	var name string
+	if mapCall != nil {
+		name, input = mapCall(f.Name, f.Kind, input)
+		input = normalizeInput(input)
 	}
-	name := toolName(f.Name, f.Kind)
 	if name == "" {
 		name = defaultToolName(f.Name, f.Kind)
 	}
@@ -487,6 +505,20 @@ func toolCall(f toolCallFields, toolName func(name, kind string) string) ai.Tool
 		Name:  name,
 		Input: input,
 	}
+}
+
+// normalizeInput returns input, or {} when input is empty or null.
+func normalizeInput(input json.RawMessage) json.RawMessage {
+	trimmed := strings.TrimSpace(string(input))
+	if trimmed == "" || trimmed == "null" {
+		return json.RawMessage(`{}`)
+	}
+	return input
+}
+
+// defaultToolCall maps a call with [defaultToolName] and keeps input.
+func defaultToolCall(name, kind string, input json.RawMessage) (string, json.RawMessage) {
+	return defaultToolName(name, kind), input
 }
 
 // kindNames maps an ACP tool kind to a gopi tool name.

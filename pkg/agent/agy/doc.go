@@ -18,8 +18,14 @@
 //     question, as the [acp] package says. agy 1.5.24 reads a file with
 //     no question in "default", so a read does not reach the rules.
 //   - A tool of agy gets a gopi name from a table, such as run_command
-//     to bash and view_file to read_file. A tool that the table does not
-//     have gets the name of its ACP kind, or its agy name.
+//     to bash, read_file to read_file, and update_steps to todo_write.
+//     A tool that the table does not have gets the name of its ACP
+//     kind, or its agy name.
+//   - A call_mcp_tool call gets the name mcp__<server>__<tool>, and its
+//     Arguments become its input. Until its input names the server and
+//     the tool, the call keeps the name call_mcp_tool and not bash.
+//   - ask_question keeps its agy name. ACP v1 cannot send the answers
+//     of an approval back to the agent.
 //   - Skills lists each skill and built-in command of agy with the scope
 //     [agent.ScopeAgy], such as compact and goal. agy lists only the
 //     skills that it loads for the session, so the list has no other

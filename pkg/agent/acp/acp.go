@@ -34,13 +34,17 @@ import (
 // the settings of one session.
 type Option func(*options)
 
+// toolCallFunc maps the ACP name, kind, and raw input of a tool call to
+// its gopi name and input.
+type toolCallFunc func(name, kind string, input json.RawMessage) (string, json.RawMessage)
+
 // options are the settings of a driver.
 type options struct {
 	command   []string
 	name      string
 	auth      func(env []string) string
 	env       []string
-	toolName  func(name, kind string) string
+	toolCall  toolCallFunc
 	modes     map[permission.Mode]string
 	inputKeys map[string]string
 }
@@ -90,7 +94,25 @@ func Env(env ...string) Option {
 // [tool.EditFile], search to [tool.Grep], execute to [tool.Bash], and
 // fetch to [tool.WebFetch]. A tool of another kind keeps its ACP name.
 func ToolName(fn func(name, kind string) string) Option {
-	return func(o *options) { o.toolName = fn }
+	return func(o *options) {
+		if fn == nil {
+			o.toolCall = nil
+			return
+		}
+		o.toolCall = func(name, kind string, input json.RawMessage) (string, json.RawMessage) {
+			return fn(name, kind), input
+		}
+	}
+}
+
+// ToolCall sets the function that gives the gopi name and the input of
+// a tool call of the agent, from its ACP name, its ACP kind, and its
+// raw input. Events, stored messages, permission checks, hooks, and the
+// approve function see the mapped name and input. Without it, or when
+// fn returns "" for the name, the driver maps the name by kind as
+// [ToolName] does. An empty or null input returned by fn becomes {}.
+func ToolCall(fn func(name, kind string, input json.RawMessage) (string, json.RawMessage)) Option {
+	return func(o *options) { o.toolCall = fn }
 }
 
 // InputKeys maps an input key of the agent to the input key of gopi
@@ -135,8 +157,8 @@ func Driver(command []string, opts ...Option) agent.CLIDriver {
 	if o.name == "" && len(command) > 0 {
 		o.name = filepath.Base(command[0])
 	}
-	if o.toolName == nil {
-		o.toolName = defaultToolName
+	if o.toolCall == nil {
+		o.toolCall = defaultToolCall
 	}
 	if o.modes == nil {
 		o.modes = defaultModes
@@ -445,7 +467,7 @@ func (r *runner) Compact(ctx context.Context, _ string) *agent.Stream {
 			emitter:   e,
 			sessionID: r.sessionID,
 			model:     r.model,
-			toolName:  cfg.toolName,
+			toolCall:  cfg.toolCall,
 			commands:  r.keepCommands,
 		}
 		data := session.Compaction{
@@ -587,7 +609,7 @@ func (r *runner) run(ctx context.Context, entries []session.Entry, push func(age
 		emitter:   e,
 		sessionID: r.sessionID,
 		model:     r.model,
-		toolName:  cfg.toolName,
+		toolCall:  cfg.toolCall,
 		commands:  r.keepCommands,
 	}
 	fresh := r.fresh

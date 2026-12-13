@@ -2,6 +2,7 @@ package agy
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/agent/internal/acpfake"
 	"github.com/sonnes/gopi/pkg/agent/internal/drivertest"
+	"github.com/sonnes/gopi/pkg/agent/internal/emittest"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/session"
@@ -28,29 +30,79 @@ func fakeCLI(t *testing.T, body string) string {
 	return path
 }
 
-func TestToolName(t *testing.T) {
+func TestToolCall(t *testing.T) {
 	tests := []struct {
-		name string
-		kind string
-		want string
+		testName  string
+		name      string
+		kind      string
+		input     string
+		wantName  string
+		wantInput string
 	}{
-		{name: "run_command", kind: "execute", want: tool.Bash},
-		{name: "view_file", kind: "read", want: tool.ReadFile},
-		{name: "write_to_file", kind: "edit", want: tool.WriteFile},
-		{name: "write_file", kind: "edit", want: tool.WriteFile},
-		{name: "replace_file_content", kind: "edit", want: tool.EditFile},
-		{name: "multi_replace_file_content", kind: "edit", want: tool.EditFile},
-		{name: "grep_search", kind: "search", want: tool.Grep},
-		{name: "find_by_name", kind: "search", want: tool.Find},
-		{name: "search_web", kind: "fetch", want: tool.WebSearch},
-		{name: "read_url_content", kind: "fetch", want: tool.WebFetch},
-		{name: "invoke_subagent", kind: "other", want: tool.Agent},
-		{name: "list_dir", kind: "read", want: ""},
-		{name: "browser_open", kind: "other", want: ""},
+		{testName: "run_command", name: "run_command", kind: "execute", input: `{"CommandLine":"ls"}`, wantName: tool.Bash, wantInput: `{"CommandLine":"ls"}`},
+		{testName: "view_file", name: "view_file", kind: "read", input: `{"Path":"a.go"}`, wantName: tool.ReadFile, wantInput: `{"Path":"a.go"}`},
+		{testName: "read_file", name: "read_file", kind: "other", input: `{"Path":"a.go"}`, wantName: tool.ReadFile, wantInput: `{"Path":"a.go"}`},
+		{testName: "write_to_file", name: "write_to_file", kind: "edit", input: `{"Path":"a.go"}`, wantName: tool.WriteFile, wantInput: `{"Path":"a.go"}`},
+		{testName: "write_file", name: "write_file", kind: "edit", input: `{"Path":"a.go"}`, wantName: tool.WriteFile, wantInput: `{"Path":"a.go"}`},
+		{testName: "replace_file_content", name: "replace_file_content", kind: "edit", input: `{"Path":"a.go"}`, wantName: tool.EditFile, wantInput: `{"Path":"a.go"}`},
+		{testName: "multi_replace_file_content", name: "multi_replace_file_content", kind: "edit", input: `{"Path":"a.go"}`, wantName: tool.EditFile, wantInput: `{"Path":"a.go"}`},
+		{testName: "edit_file", name: "edit_file", kind: "other", input: `{"Path":"a.go"}`, wantName: tool.EditFile, wantInput: `{"Path":"a.go"}`},
+		{testName: "grep_search", name: "grep_search", kind: "search", input: `{}`, wantName: tool.Grep, wantInput: `{}`},
+		{testName: "find_by_name", name: "find_by_name", kind: "search", input: `{}`, wantName: tool.Find, wantInput: `{}`},
+		{testName: "search_web", name: "search_web", kind: "fetch", input: `{}`, wantName: tool.WebSearch, wantInput: `{}`},
+		{testName: "read_url_content", name: "read_url_content", kind: "fetch", input: `{}`, wantName: tool.WebFetch, wantInput: `{}`},
+		{testName: "update_steps", name: "update_steps", kind: "other", input: `{"steps":[]}`, wantName: tool.TodoWrite, wantInput: `{"steps":[]}`},
+		{testName: "invoke_subagent", name: "invoke_subagent", kind: "other", input: `{}`, wantName: tool.Agent, wantInput: `{}`},
+		{testName: "ask_question stays unmapped", name: "ask_question", kind: "other", input: `{"questions":[]}`, wantName: "", wantInput: `{"questions":[]}`},
+		{testName: "list_dir", name: "list_dir", kind: "read", input: `{}`, wantName: "", wantInput: `{}`},
+		{testName: "browser_open", name: "browser_open", kind: "other", input: `{}`, wantName: "", wantInput: `{}`},
+		{
+			testName:  "call_mcp_tool with arguments",
+			name:      "call_mcp_tool",
+			kind:      "execute",
+			input:     `{"ServerName":"lw","ToolName":"browser_open","Arguments":{"url":"https://example.com"}}`,
+			wantName:  "mcp__lw__browser_open",
+			wantInput: `{"url":"https://example.com"}`,
+		},
+		{
+			testName:  "call_mcp_tool with omitted arguments",
+			name:      "call_mcp_tool",
+			kind:      "execute",
+			input:     `{"ServerName":"lw","ToolName":"help"}`,
+			wantName:  "mcp__lw__help",
+			wantInput: `{}`,
+		},
+		{
+			testName:  "call_mcp_tool with null arguments",
+			name:      "call_mcp_tool",
+			kind:      "execute",
+			input:     `{"ServerName":"lw","ToolName":"help","Arguments":null}`,
+			wantName:  "mcp__lw__help",
+			wantInput: `{}`,
+		},
+		{
+			testName:  "call_mcp_tool before rawInput arrives",
+			name:      "call_mcp_tool",
+			kind:      "execute",
+			input:     `{}`,
+			wantName:  "call_mcp_tool",
+			wantInput: `{}`,
+		},
+		{
+			testName:  "call_mcp_tool missing ToolName",
+			name:      "call_mcp_tool",
+			kind:      "execute",
+			input:     `{"ServerName":"lw"}`,
+			wantName:  "call_mcp_tool",
+			wantInput: `{"ServerName":"lw"}`,
+		},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, toolName(tt.name, tt.kind))
+		t.Run(tt.testName, func(t *testing.T) {
+			gotName, gotInput := toolCall(tt.name, tt.kind, json.RawMessage(tt.input))
+
+			assert.Equal(t, tt.wantName, gotName)
+			assert.JSONEq(t, tt.wantInput, string(gotInput))
 		})
 	}
 }
@@ -94,6 +146,206 @@ func TestDriverDenyCommand(t *testing.T) {
 	assert.Equal(t, 0, asked, "the rule reads the key command, which CommandLine gives")
 }
 
+func TestDriverMCPTools(t *testing.T) {
+	tests := []struct {
+		name        string
+		trace       string
+		wantName    string
+		wantInput   string
+		wantUpdates []string
+	}{
+		{
+			name:        "call_mcp_tool unwraps on tool_call",
+			trace:       "testdata/mcp_tool.trace",
+			wantName:    "mcp__lw__browser_open",
+			wantInput:   `{"url":"https://example.com"}`,
+			wantUpdates: []string{"mcp__lw__browser_open"},
+		},
+		{
+			name:        "call_mcp_tool unwraps when rawInput arrives on tool_call_update",
+			trace:       "testdata/mcp_tool_late.trace",
+			wantName:    "mcp__lw__browser_open",
+			wantInput:   `{"url":"https://example.com"}`,
+			wantUpdates: []string{"call_mcp_tool", "mcp__lw__browser_open"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(apiKeyVar, "k")
+			replay(t, nil, tt.trace)
+			r, err := Driver().Start(context.Background(), agent.Config{
+				SessionID: "s1",
+				Dir:       "/work",
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = r.Close() })
+
+			var events []agent.Event
+			s := r.Run(context.Background(), session.Text("Hi."))
+			for ev, err := range s.Events() {
+				if err != nil {
+					break
+				}
+				events = append(events, ev)
+			}
+			msgs, err := s.Wait()
+
+			require.NoError(t, err)
+			emittest.CheckEvents(t, events)
+			var updates []string
+			var starts []agent.EventToolExecutionStart
+			for _, ev := range events {
+				switch e := ev.(type) {
+				case agent.EventMessageUpdate:
+					if e.AssistantEvent.Type == ai.EventToolEnd && e.AssistantEvent.ToolCall != nil {
+						updates = append(updates, e.AssistantEvent.ToolCall.Name)
+					}
+				case agent.EventToolExecutionStart:
+					starts = append(starts, e)
+				}
+			}
+			assert.Equal(t, tt.wantUpdates, updates)
+			require.Len(t, starts, 1)
+			assert.Equal(t, tt.wantName, starts[0].ToolName)
+			assert.JSONEq(t, tt.wantInput, string(starts[0].Args))
+
+			require.NotEmpty(t, msgs)
+			calls := msgs[0].ToolCalls()
+			require.Len(t, calls, 1)
+			assert.Equal(t, tt.wantName, calls[0].Name)
+			assert.JSONEq(t, tt.wantInput, string(calls[0].Input))
+		})
+	}
+}
+
+func TestDriverCurrentTools(t *testing.T) {
+	t.Setenv(apiKeyVar, "k")
+	replay(t, nil, "testdata/current_tools.trace")
+	r, err := Driver().Start(context.Background(), agent.Config{
+		SessionID: "s1",
+		Dir:       "/work",
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Close() })
+
+	var events []agent.Event
+	s := r.Run(context.Background(), session.Text("Hi."))
+	for ev, err := range s.Events() {
+		if err != nil {
+			break
+		}
+		events = append(events, ev)
+	}
+	msgs, err := s.Wait()
+
+	require.NoError(t, err)
+	emittest.CheckEvents(t, events)
+	var started []string
+	for _, ev := range events {
+		if e, ok := ev.(agent.EventToolExecutionStart); ok {
+			started = append(started, e.ToolName)
+		}
+	}
+	assert.Equal(t, []string{tool.TodoWrite, tool.ReadFile, tool.EditFile}, started)
+	var logged []string
+	for _, m := range msgs {
+		for _, tc := range m.ToolCalls() {
+			logged = append(logged, tc.Name)
+		}
+	}
+	assert.Equal(t, []string{tool.TodoWrite, tool.ReadFile, tool.EditFile}, logged)
+}
+
+func TestDriverMCPPermission(t *testing.T) {
+	t.Run("exact MCP rule denies call_mcp_tool", func(t *testing.T) {
+		t.Setenv(apiKeyVar, "k")
+		replay(t, nil, "testdata/mcp_deny.trace")
+		asked := 0
+		rules := permission.Rules{Deny: []string{"mcp__lw__browser_open"}}
+		r, err := Driver().Start(context.Background(), agent.Config{
+			SessionID: "s1",
+			Dir:       "/work",
+			Hooks: []agent.Hook{agent.BeforeTool(func(_ context.Context, _ agent.State, c ai.ToolCall) (ai.ToolCall, error) {
+				m, _, err := rules.Check(c, "/work")
+				if err != nil {
+					return c, err
+				}
+				if m == permission.DenyMatch {
+					return c, agent.Deny("denied")
+				}
+				return c, nil
+			})},
+			Approve: func(context.Context, agent.ApprovalRequest) (agent.Decision, error) {
+				asked++
+				return agent.Decision{Allow: true}, nil
+			},
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = r.Close() })
+
+		_, err = r.Run(context.Background(), session.Text("Hi.")).Wait()
+
+		require.NoError(t, err)
+		assert.Equal(t, 0, asked)
+	})
+
+	t.Run("wildcard MCP rule denies call_mcp_tool", func(t *testing.T) {
+		t.Setenv(apiKeyVar, "k")
+		replay(t, nil, "testdata/mcp_deny.trace")
+		asked := 0
+		rules := permission.Rules{Deny: []string{"mcp__lw__*"}}
+		r, err := Driver().Start(context.Background(), agent.Config{
+			SessionID: "s1",
+			Dir:       "/work",
+			Hooks: []agent.Hook{agent.BeforeTool(func(_ context.Context, _ agent.State, c ai.ToolCall) (ai.ToolCall, error) {
+				m, _, err := rules.Check(c, "/work")
+				if err != nil {
+					return c, err
+				}
+				if m == permission.DenyMatch {
+					return c, agent.Deny("denied")
+				}
+				return c, nil
+			})},
+			Approve: func(context.Context, agent.ApprovalRequest) (agent.Decision, error) {
+				asked++
+				return agent.Decision{Allow: true}, nil
+			},
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = r.Close() })
+
+		_, err = r.Run(context.Background(), session.Text("Hi.")).Wait()
+
+		require.NoError(t, err)
+		assert.Equal(t, 0, asked)
+	})
+
+	t.Run("Deny Bash(rm *) does not treat call_mcp_tool as bash", func(t *testing.T) {
+		t.Setenv(apiKeyVar, "k")
+		replay(t, nil, "testdata/mcp_not_bash.trace")
+		var asked []agent.ApprovalRequest
+		r, err := Driver().Start(context.Background(), agent.Config{
+			SessionID: "s1",
+			Dir:       "/work",
+			Deny:      []string{"Bash(rm *)"},
+			Approve: func(_ context.Context, req agent.ApprovalRequest) (agent.Decision, error) {
+				asked = append(asked, req)
+				return agent.Decision{Allow: true}, nil
+			},
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = r.Close() })
+
+		_, err = r.Run(context.Background(), session.Text("Hi.")).Wait()
+
+		require.NoError(t, err)
+		require.Len(t, asked, 1)
+		assert.Equal(t, "mcp__lw__browser_open", asked[0].Call.Name)
+		assert.JSONEq(t, `{"CommandLine":"rm a.txt","command":"rm a.txt"}`, string(asked[0].Call.Input))
+	})
+}
+
 func TestTools(t *testing.T) {
 	var names []string
 	for _, tl := range Tools() {
@@ -109,6 +361,7 @@ func TestTools(t *testing.T) {
 		tool.Find,
 		tool.WebSearch,
 		tool.WebFetch,
+		tool.TodoWrite,
 		tool.Agent,
 	}, names)
 }

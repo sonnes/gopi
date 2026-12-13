@@ -459,6 +459,170 @@ func TestRunToolNameDefault(t *testing.T) {
 	assert.Equal(t, tool.Bash, calls[0].Name, "an empty name gives the name of the kind")
 }
 
+func unwrapMCP(name, _ string, input json.RawMessage) (string, json.RawMessage) {
+	if name == "read_url_content" {
+		return tool.WebFetch, input
+	}
+	if name != "call_mcp_tool" {
+		return "", input
+	}
+	var call struct {
+		ServerName string          `json:"ServerName"`
+		ToolName   string          `json:"ToolName"`
+		Arguments  json.RawMessage `json:"Arguments"`
+	}
+	if err := json.Unmarshal(input, &call); err == nil && call.ServerName != "" && call.ToolName != "" {
+		if len(call.Arguments) == 0 || string(call.Arguments) == "null" {
+			return tool.MCPName(call.ServerName, call.ToolName), json.RawMessage(`{}`)
+		}
+		return tool.MCPName(call.ServerName, call.ToolName), call.Arguments
+	}
+	return "call_mcp_tool", input
+}
+
+func TestRunToolCall(t *testing.T) {
+	tests := []struct {
+		name        string
+		trace       string
+		wantName    string
+		wantInput   string
+		wantUpdates []string
+	}{
+		{
+			name:        "maps name and input on tool_call",
+			trace:       "tool_call_map.trace",
+			wantName:    "mcp__lw__browser_open",
+			wantInput:   `{"url":"https://example.com"}`,
+			wantUpdates: []string{"mcp__lw__browser_open"},
+		},
+		{
+			name:        "amends name and input on tool_call_update",
+			trace:       "tool_call_map_late.trace",
+			wantName:    "mcp__lw__browser_open",
+			wantInput:   `{"url":"https://example.com"}`,
+			wantUpdates: []string{"call_mcp_tool", "mcp__lw__browser_open"},
+		},
+		{
+			name:        "amends name and kind on tool_call_update",
+			trace:       "tool_call_name_late.trace",
+			wantName:    tool.WebFetch,
+			wantInput:   `{"url":"https://example.com"}`,
+			wantUpdates: []string{"other", tool.WebFetch},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useTraces(t, tt.trace)
+			r := startAgent(t, agent.Config{}, ToolCall(unwrapMCP))
+
+			events, err := run(t, r, "Hi.")
+
+			require.NoError(t, err)
+			var updates []string
+			var starts []agent.EventToolExecutionStart
+			var ends []agent.EventToolExecutionEnd
+			for _, ev := range events {
+				switch e := ev.(type) {
+				case agent.EventMessageUpdate:
+					if e.AssistantEvent.Type == ai.EventToolEnd && e.AssistantEvent.ToolCall != nil {
+						updates = append(updates, e.AssistantEvent.ToolCall.Name)
+					}
+				case agent.EventToolExecutionStart:
+					starts = append(starts, e)
+				case agent.EventToolExecutionEnd:
+					ends = append(ends, e)
+				}
+			}
+			assert.Equal(t, tt.wantUpdates, updates)
+			require.Len(t, starts, 1)
+			assert.Equal(t, tt.wantName, starts[0].ToolName)
+			assert.JSONEq(t, tt.wantInput, string(starts[0].Args))
+			require.Len(t, ends, 1)
+			assert.Equal(t, tt.wantName, ends[0].ToolName)
+
+			msgs := messages(r)
+			require.NotEmpty(t, msgs)
+			calls := msgs[0].ToolCalls()
+			require.Len(t, calls, 1)
+			assert.Equal(t, tt.wantName, calls[0].Name)
+			assert.JSONEq(t, tt.wantInput, string(calls[0].Input))
+		})
+	}
+}
+
+func TestPermissionToolCall(t *testing.T) {
+	tests := []struct {
+		name      string
+		rawInput  string
+		deny      []string
+		wantAllow bool
+		wantAsked bool
+		wantName  string
+		wantInput string
+	}{
+		{
+			name:      "exact MCP deny rule rejects unwrapped call_mcp_tool",
+			rawInput:  `{"ServerName":"lw","ToolName":"browser_open","Arguments":{"url":"https://example.com"}}`,
+			deny:      []string{"mcp__lw__browser_open"},
+			wantAllow: false,
+			wantAsked: false,
+		},
+		{
+			name:      "wildcard MCP deny rule rejects unwrapped call_mcp_tool",
+			rawInput:  `{"ServerName":"lw","ToolName":"browser_open","Arguments":{"url":"https://example.com"}}`,
+			deny:      []string{"mcp__lw__*"},
+			wantAllow: false,
+			wantAsked: false,
+		},
+		{
+			name:      "Bash deny rule does not treat unwrapped call_mcp_tool as bash",
+			rawInput:  `{"ServerName":"lw","ToolName":"browser_open","Arguments":{"CommandLine":"rm a.txt"}}`,
+			deny:      []string{"Bash(rm *)"},
+			wantAllow: true,
+			wantAsked: true,
+			wantName:  "mcp__lw__browser_open",
+			wantInput: `{"CommandLine":"rm a.txt","command":"rm a.txt"}`,
+		},
+		{
+			name:      "Bash deny rule does not treat pending call_mcp_tool without input as bash",
+			rawInput:  `{}`,
+			deny:      []string{"Bash(rm *)"},
+			wantAllow: true,
+			wantAsked: true,
+			wantName:  "call_mcp_tool",
+			wantInput: `{}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var asked []agent.ApprovalRequest
+			c, _ := testConn(t, func(_ context.Context, req agent.ApprovalRequest) (agent.Decision, error) {
+				asked = append(asked, req)
+				return agent.Decision{Allow: true}, nil
+			})
+			c.deny = tt.deny
+			c.inputKeys = map[string]string{"CommandLine": "command"}
+			c.toolCall = unwrapMCP
+			c.track(message{
+				Method: methodUpdate,
+				Params: json.RawMessage(`{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"c1","name":"call_mcp_tool","kind":"execute","status":"pending","rawInput":` + tt.rawInput + `}}`),
+			})
+			var p permissionParams
+			require.NoError(t, json.Unmarshal([]byte(`{"sessionId":"s","toolCall":{"toolCallId":"c1"}}`), &p))
+
+			allow, err := c.ask(context.Background(), p)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantAllow, allow)
+			assert.Equal(t, tt.wantAsked, len(asked) == 1)
+			if tt.wantAsked && assert.Len(t, asked, 1) {
+				assert.Equal(t, tt.wantName, asked[0].Call.Name)
+				assert.JSONEq(t, tt.wantInput, string(asked[0].Call.Input))
+			}
+		})
+	}
+}
+
 func TestRunApproval(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -885,7 +1049,7 @@ func testConn(t *testing.T, approve agent.ApproveFunc) (*conn, <-chan string) {
 			Approve: approve,
 			Dir:     workDir,
 		},
-		options: options{toolName: func(string, string) string { return "" }},
+		options: options{toolCall: defaultToolCall},
 	})
 	t.Cleanup(c.kill)
 	lines := make(chan string, 1)

@@ -56,8 +56,8 @@ type conn struct {
 	// dir is the working directory of the session. The safety check of
 	// an approval reads it.
 	dir string
-	// toolName maps a tool of the agent to a gopi name.
-	toolName func(name, kind string) string
+	// toolCall maps a tool call of the agent to a gopi name and input.
+	toolCall toolCallFunc
 	// inputKeys maps an input key of the agent to a key of gopi, for
 	// the call of a permission question.
 	inputKeys map[string]string
@@ -103,7 +103,7 @@ func dial(name string, p cliproc.Pipes, cfg config) *conn {
 		mode:      cfg.answer,
 		state:     cfg.state,
 		dir:       cfg.Dir,
-		toolName:  cfg.toolName,
+		toolCall:  cfg.toolCall,
 		inputKeys: cfg.inputKeys,
 		ctx:       ctx,
 		cancel:    cancel,
@@ -387,7 +387,7 @@ func (c *conn) permissionCall(tc permissionToolCall) (ai.ToolCall, string) {
 	} else {
 		fields = tc.toolCallFields
 	}
-	call := toolCall(fields, c.toolName)
+	call := toolCall(fields, c.toolCall)
 	call.Input = withKeys(call.Input, c.inputKeys)
 	return call, fields.Title
 }
