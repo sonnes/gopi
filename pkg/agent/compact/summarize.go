@@ -62,9 +62,9 @@ func (s summarize) Compact(
 	in agent.CompactInput,
 ) (agent.CompactResult, error) {
 	res := agent.CompactResult{Strategy: summarizeName}
-	first, last := s.summaryRange(in.Entries)
-	trims := s.trimTail(in, last)
-	if first > last {
+	_, old, recent := Cut(in.Entries, s.keepFirst, s.keepRecent)
+	trims := trimTail(recent, in.Limit)
+	if len(old) == 0 {
 		res.Edits = trims
 		return res, nil
 	}
@@ -79,40 +79,74 @@ func (s summarize) Compact(
 		return res, err
 	}
 
-	replacement := []ai.Message{ai.UserMessage(summaryHeader + text)}
-	replacement = append(replacement, s.keptFiles(in.Entries[first:last+1])...)
+	replacement := []ai.Message{SummaryMessage(text)}
+	replacement = append(replacement, s.keptFiles(old)...)
 	res.Edits = append(res.Edits, session.Edit{
-		First:    in.Entries[first].ID,
-		Last:     in.Entries[last].ID,
+		First:    old[0].ID,
+		Last:     old[len(old)-1].ID,
 		Messages: replacement,
 	})
 	res.Edits = append(res.Edits, trims...)
 	return res, nil
 }
 
-// summaryRange returns the indexes of the first and the last entry to
-// replace. If nothing can go, first is after last.
-func (s summarize) summaryRange(view []session.Entry) (first, last int) {
-	first = s.firstIndex(view)
-	last = cutIndex(view, s.keepRecent) - 1
-	for first <= last && !nameable(view[first]) {
-		first++
-	}
-	for first <= last && !nameable(view[last]) {
-		last--
-	}
-	return first, last
+// SummaryMessage returns the user message that holds a summary in place of
+// the old messages. If an entry with this message is the first entry of
+// [SummaryRequest], the model copies the user messages of that summary and
+// rewrites the rest.
+func SummaryMessage(summary string) ai.Message {
+	return ai.UserMessage(summaryHeader + summary)
 }
 
-// firstIndex returns the index after the base and the first user messages
-// that stay.
-func (s summarize) firstIndex(view []session.Entry) int {
+// SummaryRequest returns the text of one user message that asks a model for
+// the summary of entries: the entries as text, then the prompt of
+// [Summarize]. It is for a caller that has no [ai.LanguageModel].
+//
+// contextWindow is the window of the model in tokens, or 0 if it is not
+// known. SummaryRequest clips each tool result to 16k tokens, and to less
+// if the text does not fit the window. If the text still does not fit, the
+// error is [ErrTooLarge].
+func SummaryRequest(entries []session.Entry, contextWindow int) (string, error) {
+	return requestText(entries, summarizePrompt, contextWindow)
+}
+
+// Cut divides entries into the three parts of [Summarize], in order and
+// with no hole. old is the part that a summary replaces.
+//
+// first ends at user message number keepFirst, and it also has the entries
+// before that message. recent starts at a user or an assistant message, with
+// at least keepRecent tokens from there to the end. So a call in recent
+// keeps its result. With a keepRecent of 0, old goes to the end.
+//
+// old does not start or end at a system message or an ephemeral entry. Such
+// an entry goes to first or to recent. If nothing is between first and
+// recent, old is empty. Then a message that is in both parts is only in
+// recent.
+func Cut(
+	entries []session.Entry,
+	keepFirst int,
+	keepRecent int,
+) (first, old, recent []session.Entry) {
+	end := cutIndex(entries, keepRecent)
+	start := min(firstIndex(entries, keepFirst), end)
+	for start < end && !nameable(entries[start]) {
+		start++
+	}
+	for start < end && !nameable(entries[end-1]) {
+		end--
+	}
+	return entries[:start:start], entries[start:end:end], entries[end:]
+}
+
+// firstIndex returns the index after the base and the first keepFirst user
+// messages.
+func firstIndex(view []session.Entry, keepFirst int) int {
 	first := 0
 	if len(view) > 0 && view[0].Message.Role == ai.RoleSystem {
 		first = 1
 	}
 	kept := 0
-	for i := first; i < len(view) && kept < s.keepFirst; i++ {
+	for i := first; i < len(view) && kept < keepFirst; i++ {
 		if view[i].Message.Role == ai.RoleUser && !view[i].Ephemeral {
 			kept++
 			first = i + 1
@@ -188,18 +222,17 @@ func (s summarize) keptFiles(entries []session.Entry) []ai.Message {
 	return out
 }
 
-// trimTail returns an edit for each large tool result after last, if the
-// tail is more than half of the limit.
-func (s summarize) trimTail(in agent.CompactInput, last int) []session.Edit {
-	if in.Limit <= 0 {
+// trimTail returns an edit for each large tool result of tail, if the tail
+// is more than half of limit.
+func trimTail(tail []session.Entry, limit int) []session.Edit {
+	if limit <= 0 {
 		return nil
 	}
-	tail := in.Entries[last+1:]
 	tokens := 0
 	for _, e := range tail {
 		tokens += ai.EstimateTokens(e.Message)
 	}
-	if tokens <= in.Limit/tailDivisor {
+	if tokens <= limit/tailDivisor {
 		return nil
 	}
 	var edits []session.Edit

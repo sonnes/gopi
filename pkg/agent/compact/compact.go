@@ -5,6 +5,10 @@
 // A caller can write another strategy, because a strategy only returns
 // edits.
 //
+// A caller with no agent can make the same summary. [Cut] gives the part to
+// replace, [SummaryRequest] gives the text to send to a model, and
+// [SummaryMessage] gives the message that holds the answer.
+//
 // A strategy uses the model of the agent and the same prefix by default,
 // so its call reads the prompt cache. The reasons are in
 // docs/concepts/agent/compaction.md.

@@ -65,14 +65,25 @@ func askText(
 	entries []session.Entry,
 	prompt string,
 ) (string, ai.Usage, error) {
-	history, err := fit(lm.Model, entries, prompt)
+	text, err := requestText(entries, prompt, lm.Model.ContextWindow)
 	if err != nil {
 		return "", ai.Usage{}, err
 	}
-	request := []ai.Message{
-		ai.UserMessage("<history>\n" + history + "\n</history>\n\n" + prompt),
+	return complete(ctx, lm, []ai.Message{ai.UserMessage(text)}, nil)
+}
+
+// requestText returns entries as serialized text in history tags, then
+// prompt.
+func requestText(
+	entries []session.Entry,
+	prompt string,
+	contextWindow int,
+) (string, error) {
+	history, err := fit(entries, prompt, contextWindow)
+	if err != nil {
+		return "", err
 	}
-	return complete(ctx, lm, request, nil)
+	return "<history>\n" + history + "\n</history>\n\n" + prompt, nil
 }
 
 // complete makes one model call and returns its text. A call that returns
@@ -104,14 +115,14 @@ func complete(
 	return text, m.Usage, nil
 }
 
-// fit serializes entries so they fit the window of the model, with a
-// smaller clip of each tool result until they do. A model with no known
-// window gets the first clip.
-func fit(m ai.Model, entries []session.Entry, prompt string) (string, error) {
-	budget := m.ContextWindow - outputReserve - ai.EstimateTokens(ai.UserMessage(prompt))
+// fit serializes entries so they fit contextWindow, with a smaller clip of
+// each tool result until they do. With a contextWindow of 0, the window is
+// not known, and the text gets the first clip.
+func fit(entries []session.Entry, prompt string, contextWindow int) (string, error) {
+	budget := contextWindow - outputReserve - ai.EstimateTokens(ai.UserMessage(prompt))
 	for clip := firstClip; clip >= lastClip; clip /= 2 {
 		text := serialize(entries, clip)
-		if m.ContextWindow == 0 || ai.EstimateTokens(ai.UserMessage(text)) <= budget {
+		if contextWindow == 0 || ai.EstimateTokens(ai.UserMessage(text)) <= budget {
 			return text, nil
 		}
 	}

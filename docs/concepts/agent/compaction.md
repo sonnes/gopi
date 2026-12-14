@@ -7,6 +7,7 @@ read_when:
   - You change when an agent compacts
   - You read the view of a session
   - A provider refuses the size of a request
+  - You summarize a history outside of an agent
 ---
 
 # Compaction
@@ -42,6 +43,8 @@ flowchart TD
 - The size comes from the usage of the last call after the last compaction. An older call reports the old size, so with no later call the size is an estimate of the view.
 - A strategy uses the prefix of the agent by default, so its call reads the prompt cache. The edit still breaks the prefix from the earliest edit, and the next call writes the cache from there.
 - A custom model reads serialized text and no cache, because a prefix belongs to one model.
+- `compact` exports the cut and the summary request of `Summarize` with no model and no agent. So an application that moves a history to a new session keeps the same parts, and its summary has the same sections.
+- A summary goes back into a history as a user message with a fixed header. The prompt tells the model to copy the user messages of an earlier summary, so they stay word for word through each later summary.
 - A driver of a CLI ignores the strategy, because the CLI compacts its own session. The driver reads the compaction from the output of the CLI, and the log stores the entry with no edits, the trigger, and the sizes or the summary that the CLI gives.
 - `Runner.Compact` starts a compaction on each driver: `/compact` for Claude Code, `thread/compact/start` for Codex, and the strategy for the harness. Codex takes no instructions, so its driver ignores them.
 - `WithCompactTrigger` puts a trigger on the context of a compaction, and each driver stores that trigger in place of its own. The trigger goes on the context, because `Runner.Compact` and the auto compaction of a CLI take no options.
