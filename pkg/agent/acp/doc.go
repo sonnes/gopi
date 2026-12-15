@@ -52,6 +52,22 @@
 //     the question, the answer is the outcome cancelled. The calls of
 //     the open message start before the question, so a host sees the
 //     start of a call before the question about it.
+//   - Approve also answers each elicitation/create form, as a call of
+//     ask_user_question with the tool call ID of the form, in each Mode,
+//     because only a person answers a question. The driver declares the
+//     form capability in initialize, because an agent sends no form
+//     without it. Each choice field of the form, of oneOf, anyOf, or
+//     enum, becomes a question, and an array of choices becomes a
+//     question with multi_select. A text field <id>_other becomes the
+//     free answer of question <id>. The answers come back in the input
+//     of the decision, in the format of askquestion.WithAnswers, and a
+//     picked label goes back as the value of its option. A form that
+//     gopi cannot read, a form of the mode url, a deny, a Deny rule
+//     that matches the call, an error, and a config with no Approve
+//     answer decline. A form outside a turn, or in a turn that ends
+//     before the answer, gets cancel. The tool result of the question
+//     call is the answer of the person, because the agent ends the call
+//     with no output.
 //   - If the initialize result says that the agent accepts text for its
 //     system prompt in the _meta of session/new, the sections, the
 //     prompt of the agent file, and each preloaded skill go there. The

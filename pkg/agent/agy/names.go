@@ -14,9 +14,6 @@ const callMCPTool = "call_mcp_tool"
 const runCommand = "run_command"
 
 // toolNames maps each tool of agy that has a gopi tool to its gopi name.
-// ask_question is not mapped to [tool.AskUserQuestion], because ACP v1
-// session/request_permission cannot return modified Input with the
-// Picked answers.
 var toolNames = map[string]string{
 	runCommand:                   tool.Bash,
 	"view_file":                  tool.ReadFile,

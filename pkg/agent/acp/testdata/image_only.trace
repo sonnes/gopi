@@ -1,7 +1,7 @@
 stdiorr trace v1
 # A prompt with only an image. agy acp 1.5.24 replays no user chunk for
 # it in session/load, so the client adds a text note.
-> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{}}},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
 < {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true}}}}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/work","mcpServers":[]}}
 < {"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-1","models":{"availableModels":[{"modelId":"m1","name":"Model One"}],"currentModelId":"m1"}}}

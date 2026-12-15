@@ -2,7 +2,7 @@ stdiorr trace v1
 # A Deny rule for rm and no mode. The driver sets the mode default, and
 # the command asks with the input key CommandLine of agy. The rule
 # denies it with no question to the person.
-> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{}}},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
 < {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}
 > {"jsonrpc":"2.0","id":2,"method":"authenticate","params":{"methodId":"gemini-api-key"}}
 < {"jsonrpc":"2.0","id":2,"result":{}}

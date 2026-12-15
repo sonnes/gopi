@@ -1,7 +1,7 @@
 stdiorr trace v1
 # A session that lists models and config options, with no config option for
 # the model.
-> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{}}},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
 < {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/work","mcpServers":[]}}
 < {"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-1","models":{"availableModels":[{"modelId":"m1","name":"Model One"},{"modelId":"m2","name":"Model Two"}],"currentModelId":"m1"},"configOptions":[{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"high","options":[{"value":"low","name":"Low"}]}]}}

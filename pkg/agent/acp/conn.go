@@ -79,6 +79,11 @@ type conn struct {
 	// names its tool call, so the approve function gets the input that
 	// the agent sent last.
 	calls map[string]toolCallFields
+	// answers holds the tool result of each question call whose form
+	// has an answer, by the ID of the call, until the turn ends the
+	// call. callsMu guards it. The agent ends a question call with no
+	// output.
+	answers map[string]ai.ToolResult
 	// commands is the last list of commands of the agent, or nil if it
 	// sent none. callsMu guards it. The agent can list its commands
 	// during a call of the setup, which drops each notification.
@@ -108,6 +113,7 @@ func dial(name string, p cliproc.Pipes, cfg config) *conn {
 		ctx:       ctx,
 		cancel:    cancel,
 		calls:     make(map[string]toolCallFields),
+		answers:   make(map[string]ai.ToolResult),
 	}
 	go c.read()
 	return c
@@ -185,6 +191,7 @@ func (c *conn) forgetCalls() {
 	c.callsMu.Lock()
 	defer c.callsMu.Unlock()
 	clear(c.calls)
+	clear(c.answers)
 }
 
 // merge returns the fields of a call with each field of next that is
@@ -206,11 +213,12 @@ func merge(old, next toolCallFields) toolCallFields {
 }
 
 // forTurn reports whether the turn answers the request m: a permission
-// request while a turn is active. It sets the context of the turn on m.
-// The turn starts the calls of its open message before the question,
-// so a host sees the start of a call before the question about it.
+// request or a form while a turn is active. It sets the context of the
+// turn on m. The turn starts the calls of its open message before the
+// question, so a host sees the start of a call before the question
+// about it.
 func (c *conn) forTurn(m *message) bool {
-	if m.Method != methodPermission {
+	if m.Method != methodPermission && m.Method != methodElicit {
 		return false
 	}
 	c.runMu.Lock()
@@ -220,11 +228,16 @@ func (c *conn) forTurn(m *message) bool {
 }
 
 // answer responds to a request of the agent that no turn answers. A
-// permission request with no turn gets the outcome cancelled. Every
-// other request gets a method-not-found error.
+// permission request with no turn gets the outcome cancelled, and a
+// form gets the action cancel. Every other request gets a
+// method-not-found error.
 func (c *conn) answer(m message) {
-	if m.Method == methodPermission {
+	switch m.Method {
+	case methodPermission:
 		go c.decide(nil, m)
+		return
+	case methodElicit:
+		c.elicit(nil, m)
 		return
 	}
 	// A failed write means that the process is gone. The reader sees the

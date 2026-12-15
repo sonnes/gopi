@@ -1,6 +1,6 @@
 stdiorr trace v1
 # The model, the effort, the mode, the MCP servers, and the added folders.
-> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{}}},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
 < {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}
 > {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/work","mcpServers":[{"type":"http","name":"lw","url":"http://127.0.0.1:1/mcp","headers":[{"name":"Authorization","value":"Bearer t"}]},{"name":"local","command":"lw-mcp","args":["--quiet"],"env":[{"name":"A","value":"1"}]}],"additionalDirectories":["/extra"]}}
 < {"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-1","modes":{"currentModeId":"default","availableModes":[{"id":"default","name":"Default"},{"id":"acceptEdits","name":"Accept Edits"},{"id":"bypassPermissions","name":"Bypass"}]}}}

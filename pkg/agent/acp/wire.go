@@ -59,6 +59,7 @@ const (
 const (
 	methodUpdate     = "session/update"
 	methodPermission = "session/request_permission"
+	methodElicit     = "elicitation/create"
 )
 
 // message is one line from the agent: a response, a notification, or
@@ -70,8 +71,8 @@ type message struct {
 	Result json.RawMessage `json:"result,omitempty"`
 	Error  *rpcError       `json:"error,omitempty"`
 
-	// run is the context of the turn that got a permission request. It
-	// is not on the wire.
+	// run is the context of the turn that got a permission request or a
+	// form. It is not on the wire.
 	run context.Context
 }
 
@@ -117,9 +118,22 @@ type response struct {
 }
 
 type initializeParams struct {
-	ProtocolVersion    int        `json:"protocolVersion"`
-	ClientCapabilities struct{}   `json:"clientCapabilities"`
-	ClientInfo         clientInfo `json:"clientInfo"`
+	ProtocolVersion    int                `json:"protocolVersion"`
+	ClientCapabilities clientCapabilities `json:"clientCapabilities"`
+	ClientInfo         clientInfo         `json:"clientInfo"`
+}
+
+// clientCapabilities are the capabilities that the client declares in
+// initialize.
+type clientCapabilities struct {
+	Elicitation elicitationCapability `json:"elicitation"`
+}
+
+// elicitationCapability declares the modes of elicitation/create that
+// the client answers. An agent sends no form to a client that does not
+// declare the mode form. The client answers no form of the mode url.
+type elicitationCapability struct {
+	Form struct{} `json:"form"`
 }
 
 type clientInfo struct {
@@ -468,4 +482,61 @@ type permissionOutcome struct {
 const (
 	outcomeSelected  = "selected"
 	outcomeCancelled = "cancelled"
+)
+
+// elicitParams are the params of elicitation/create.
+type elicitParams struct {
+	SessionID string `json:"sessionId"`
+	// ToolCallID is the tool call that asks, or "" if the form belongs
+	// to no call.
+	ToolCallID      string          `json:"toolCallId"`
+	Mode            string          `json:"mode"`
+	Message         string          `json:"message"`
+	RequestedSchema json.RawMessage `json:"requestedSchema"`
+}
+
+// The modes of a form.
+const (
+	elicitForm = "form"
+	elicitURL  = "url"
+)
+
+// formSchema is the requestedSchema of a form: an object with flat
+// fields. The order of the fields is in the JSON only, so [formFields]
+// reads it.
+type formSchema struct {
+	Properties map[string]formField `json:"properties"`
+	Required   []string             `json:"required"`
+}
+
+// formField is one field of a form. A choice field has the options in
+// oneOf, anyOf, or enum. A multi-select field is an array with the
+// options in items.
+type formField struct {
+	Type        string       `json:"type"`
+	Title       string       `json:"title"`
+	Description string       `json:"description"`
+	Enum        []string     `json:"enum"`
+	OneOf       []formOption `json:"oneOf"`
+	AnyOf       []formOption `json:"anyOf"`
+	Items       *formField   `json:"items"`
+}
+
+// formOption is one option of a choice field: its value and its label.
+type formOption struct {
+	Const string `json:"const"`
+	Title string `json:"title"`
+}
+
+// elicitResult is the answer of the client to a form.
+type elicitResult struct {
+	Action  string         `json:"action"`
+	Content map[string]any `json:"content,omitempty"`
+}
+
+// The actions of an answer to a form.
+const (
+	actionAccept  = "accept"
+	actionDecline = "decline"
+	actionCancel  = "cancel"
 )

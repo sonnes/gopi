@@ -207,7 +207,7 @@ func (t *turn) reply() []ai.Content {
 // has no context size. An available_commands_update gives the list to
 // the commands function.
 func (t *turn) apply(ctx context.Context, m message) error {
-	if m.Method == methodPermission {
+	if m.Method == methodPermission || m.Method == methodElicit {
 		return t.ask(ctx, m)
 	}
 	if m.Method != methodUpdate {
@@ -224,13 +224,18 @@ func (t *turn) apply(ctx context.Context, m message) error {
 }
 
 // ask starts the calls of the open message, and then answers the
-// permission request m in its own goroutine, so that the turn goes on.
+// permission request or the form m in its own goroutine, so that the
+// turn goes on.
 // A host, such as the terminal of gopi, can wait for the start of a
 // call before it asks about the call. A call that waits in the queue
 // starts when the open calls end.
 func (t *turn) ask(ctx context.Context, m message) error {
 	if err := t.flush(ctx); err != nil {
 		return err
+	}
+	if m.Method == methodElicit {
+		go t.conn.elicit(m.run, m)
+		return nil
 	}
 	go t.conn.decide(m.run, m)
 	return nil
@@ -409,9 +414,12 @@ func (t *turn) endTool(ctx context.Context, u update) error {
 }
 
 // finalResult returns the result of the call of u, which has a final
-// status: the result of the toolResult function, or else the default
-// result.
+// status: the answer of the form of the call, or the result of the
+// toolResult function, or else the default result.
 func (t *turn) finalResult(u update) ai.ToolResult {
+	if r, ok := t.conn.takeAnswer(u.ToolCallID); ok {
+		return r
+	}
 	if t.toolResult != nil {
 		names := t.acpNames[u.ToolCallID]
 		if r, ok := t.toolResult(names.Name, names.Kind, u.RawOutput); ok {

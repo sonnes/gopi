@@ -1,0 +1,13 @@
+stdiorr trace v1
+# A form with a question of 5 options, more than a question of gopi has.
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{}}},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
+< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/work","mcpServers":[]}}
+< {"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-1"}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"sess-1","prompt":[{"type":"text","text":"Hi."}]}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"Run ask_question","name":"ask_question","kind":"other","status":"pending","rawInput":{}}}}
+< {"jsonrpc":"2.0","method":"elicitation/create","params":{"sessionId":"sess-1","toolCallId":"call-1","mode":"form","message":"The agent has a question.","requestedSchema":{"type":"object","properties":{"q1":{"type":"string","title":"Which?","oneOf":[{"const":"1","title":"Option 1"},{"const":"2","title":"Option 2"},{"const":"3","title":"Option 3"},{"const":"4","title":"Option 4"},{"const":"5","title":"Option 5"}]}}}},"id":"e1"}
+> {"jsonrpc":"2.0","id":"e1","result":{"action":"decline"}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"completed"}}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Skipped."}}}}
+< {"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":10,"outputTokens":1,"cachedReadTokens":0,"cachedWriteTokens":0,"thoughtTokens":0,"totalTokens":11}}}

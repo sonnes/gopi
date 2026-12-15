@@ -36,8 +36,6 @@
 //     so [agent.ErrUsageLimit] matches it, with the reset time. A reply
 //     of the model that is one text block and starts with ⚠ also fails
 //     the run. The driver reads no file of agy.
-//   - ask_question keeps its agy name. ACP v1 cannot send the answers
-//     of an approval back to the agent.
 //   - Skills lists each skill and built-in command of agy with the scope
 //     [agent.ScopeAgy], such as compact and goal. agy lists only the
 //     skills that it loads for the session, so the list has no other

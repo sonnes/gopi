@@ -2,6 +2,7 @@ package agy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -13,6 +14,8 @@ import (
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/permission"
 	"github.com/sonnes/gopi/pkg/session"
+	"github.com/sonnes/gopi/pkg/tool"
+	"github.com/sonnes/gopi/pkg/tool/askquestion"
 )
 
 // quotaText is the text of a quota error of agy, from a run of
@@ -192,4 +195,81 @@ func TestDriverCommandExitCode(t *testing.T) {
 	require.NotNil(t, result)
 	assert.True(t, result.IsError, "agy reports the call as completed, and the exit code is 3")
 	assert.Equal(t, "Command exited with code 3.\n\nCommand output:\nhi\r\n", result.Text())
+}
+
+func TestDriverQuestion(t *testing.T) {
+	tests := []struct {
+		name       string
+		trace      string
+		allow      bool
+		wantResult string
+		wantError  bool
+	}{
+		{
+			name:       "accept",
+			trace:      "testdata/question_accept.trace",
+			allow:      true,
+			wantResult: `{"answers":[{"header":"Question 1","answer":"Go"}]}`,
+		},
+		{
+			name:       "decline",
+			trace:      "testdata/question_decline.trace",
+			wantResult: "the person skipped the question",
+			wantError:  true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			replay(t, nil, tt.trace)
+			var asked []agent.ApprovalRequest
+			r, err := Driver(Env(apiKeyVar+"=")).Start(context.Background(), agent.Config{
+				SessionID: "s1",
+				Dir:       "/work",
+				Model:     ai.Model{ID: "gemini-4-hydrogen"},
+				Mode:      permission.Default,
+				Approve: func(_ context.Context, req agent.ApprovalRequest) (agent.Decision, error) {
+					asked = append(asked, req)
+					if !tt.allow {
+						return agent.Decision{}, nil
+					}
+					var in askquestion.Input
+					if err := json.Unmarshal(req.Call.Input, &in); err != nil {
+						return agent.Decision{}, err
+					}
+					answers := map[string]string{in.Questions[0].Question: "Go"}
+					input, err := askquestion.WithAnswers(req.Call.Input, answers)
+					return agent.Decision{
+						Allow: true,
+						Input: input,
+					}, err
+				},
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = r.Close() })
+
+			msgs, err := r.Run(
+				context.Background(),
+				session.Text("Use the ask_question tool to ask me which language to use, with the options Go and Rust. Then reply with the answer in one word."),
+			).Wait()
+
+			require.NoError(t, err, "the trace checks the answer of the form")
+			require.Len(t, asked, 1)
+			assert.Equal(t, tool.AskUserQuestion, asked[0].Call.Name)
+			var in askquestion.Input
+			require.NoError(t, json.Unmarshal(asked[0].Call.Input, &in))
+			require.Len(t, in.Questions, 1)
+			labels := []string{in.Questions[0].Options[0].Label, in.Questions[0].Options[1].Label}
+			assert.Equal(t, []string{"Go", "Rust"}, labels)
+			var result *ai.Message
+			for i := range msgs {
+				if msgs[i].Role == ai.RoleToolResult {
+					result = &msgs[i]
+				}
+			}
+			require.NotNil(t, result)
+			assert.Equal(t, asked[0].Call.ID, result.ToolCallID, "the question has the ID of the ask_question call")
+			assert.Equal(t, tt.wantResult, result.Text())
+			assert.Equal(t, tt.wantError, result.IsError)
+		})
+	}
 }

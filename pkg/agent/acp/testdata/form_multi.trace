@@ -1,0 +1,16 @@
+stdiorr trace v1
+# A form with a multi-select field of anyOf, and a field of enum, in the
+# mode bypassPermissions. The form still asks the person.
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{}}},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
+< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/work","mcpServers":[]}}
+< {"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-1","modes":{"currentModeId":"default","availableModes":[{"id":"default","name":"Default"},{"id":"bypassPermissions","name":"Bypass"}]}}}
+> {"jsonrpc":"2.0","id":3,"method":"session/set_mode","params":{"sessionId":"sess-1","modeId":"bypassPermissions"}}
+< {"jsonrpc":"2.0","id":3,"result":{}}
+> {"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"sessionId":"sess-1","prompt":[{"type":"text","text":"Hi."}]}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"Run ask_question","name":"ask_question","kind":"other","status":"pending","rawInput":{}}}}
+< {"jsonrpc":"2.0","method":"elicitation/create","params":{"sessionId":"sess-1","toolCallId":"call-1","mode":"form","message":"The agent has a question.","requestedSchema":{"type":"object","properties":{"steps":{"type":"array","title":"Which steps run?","items":{"anyOf":[{"const":"lint","title":"Lint"},{"const":"test","title":"Test"},{"const":"build","title":"Build"}]}},"push":{"type":"string","title":"Push after?","enum":["yes","no"]}},"required":["steps"]}},"id":"e1"}
+> {"jsonrpc":"2.0","id":"e1","result":{"action":"accept","content":{"push":"no","steps":["lint","test"]}}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"completed"}}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"OK."}}}}
+< {"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}
