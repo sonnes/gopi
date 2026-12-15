@@ -139,6 +139,8 @@ func (t *turn) run(ctx context.Context, prompt []contentBlock) (ai.Usage, error)
 		// A call with no final status never ends, so the connection
 		// forgets the calls of the turn.
 		t.conn.forgetCalls()
+		// A request that came after the result waits in the inbox.
+		t.conn.answerQueued()
 	}()
 	params := promptParams{
 		SessionID: t.sessionID,

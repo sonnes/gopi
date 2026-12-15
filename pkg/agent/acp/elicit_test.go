@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -232,4 +233,72 @@ func TestFormPickMultiSelect(t *testing.T) {
 			assert.Equal(t, tt.wantFree, free)
 		})
 	}
+}
+
+func TestRunRequestAfterTurn(t *testing.T) {
+	tests := []struct {
+		name  string
+		trace string
+	}{
+		{
+			name:  "a form gets cancel",
+			trace: "late_form.trace",
+		},
+		{
+			name:  "a permission request gets cancelled",
+			trace: "late_permission.trace",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useTraces(t, tt.trace)
+			asked := 0
+			var r agent.Runner
+			// The check of the first turn waits until the request is in
+			// the inbox, so the request waits there when the turn ends.
+			checked := false
+			check := TurnCheck(func(string, []ai.Content) error {
+				if checked {
+					return nil
+				}
+				checked = true
+				// The check runs in the goroutine of Run, after the
+				// connect.
+				inbox := r.(*runner).conn.inbox
+				queued := func() bool { return len(inbox) > 0 }
+				assert.Eventually(t, queued, time.Second, time.Millisecond)
+				return nil
+			})
+			r = startAgent(
+				t,
+				agent.Config{
+					Approve: func(context.Context, agent.ApprovalRequest) (agent.Decision, error) {
+						asked++
+						return agent.Decision{Allow: true}, nil
+					},
+				},
+				check,
+			)
+
+			_, err := run(t, r, "Hi.")
+			require.NoError(t, err)
+			_, err = run(t, r, "Again.")
+
+			require.NoError(t, err, "the trace checks the answer before the next prompt")
+			assert.Zero(t, asked, "a request outside a turn does not reach the approve function")
+		})
+	}
+}
+
+func TestKeepAnswerAfterTurn(t *testing.T) {
+	c := &conn{
+		answers: map[string]ai.ToolResult{},
+	}
+	ctx, endTurn := context.WithCancel(t.Context())
+	endTurn()
+
+	c.keepAnswer(ctx, "call-1", answerResult(nil))
+
+	_, ok := c.takeAnswer("call-1")
+	assert.False(t, ok, "an answer after the end of the turn is not kept")
 }

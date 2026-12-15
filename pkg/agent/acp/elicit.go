@@ -83,7 +83,7 @@ func (c *conn) elicit(run context.Context, m message) {
 	}
 	questions, err := formQuestions(p)
 	if err != nil {
-		c.keepAnswer(p.ToolCallID, errorResult(unreadableText))
+		c.keepAnswer(ctx, p.ToolCallID, errorResult(unreadableText))
 		c.answerForm(m.ID, elicitResult{Action: actionDecline})
 		return
 	}
@@ -93,11 +93,11 @@ func (c *conn) elicit(run context.Context, m message) {
 		c.answerForm(m.ID, elicitResult{Action: actionCancel})
 		return
 	case err != nil || len(content) == 0:
-		c.keepAnswer(p.ToolCallID, errorResult(skippedText))
+		c.keepAnswer(ctx, p.ToolCallID, errorResult(skippedText))
 		c.answerForm(m.ID, elicitResult{Action: actionDecline})
 		return
 	}
-	c.keepAnswer(p.ToolCallID, answerResult(answers))
+	c.keepAnswer(ctx, p.ToolCallID, answerResult(answers))
 	c.answerForm(m.ID, elicitResult{
 		Action:  actionAccept,
 		Content: content,
@@ -447,13 +447,19 @@ func (c *conn) answerForm(id json.RawMessage, res elicitResult) {
 }
 
 // keepAnswer keeps the result of the question call id until the turn
-// ends the call. A form with no call keeps nothing.
-func (c *conn) keepAnswer(id string, result ai.ToolResult) {
+// ends the call. A form with no call keeps nothing. ctx is the context
+// of the question. When it has ended, the turn has ended or ends now,
+// and keepAnswer keeps nothing. The turn ends its context before it
+// forgets the answers, so a late answer never stays after the turn.
+func (c *conn) keepAnswer(ctx context.Context, id string, result ai.ToolResult) {
 	if id == "" {
 		return
 	}
 	c.callsMu.Lock()
 	defer c.callsMu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
 	c.answers[id] = result
 }
 

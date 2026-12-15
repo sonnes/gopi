@@ -227,6 +227,27 @@ func (c *conn) forTurn(m *message) bool {
 	return m.run != nil
 }
 
+// answerQueued answers each request that waits in the inbox, as
+// [conn.answer] does, and drops the other messages. A turn calls it
+// when it ends, so that a request that came after the end of the turn
+// gets its answer before the next prompt, and the agent does not wait.
+// It does not block.
+func (c *conn) answerQueued() {
+	for {
+		select {
+		case m, ok := <-c.inbox:
+			if !ok {
+				return
+			}
+			if m.isRequest() {
+				c.answer(m)
+			}
+		default:
+			return
+		}
+	}
+}
+
 // answer responds to a request of the agent that no turn answers. A
 // permission request with no turn gets the outcome cancelled, and a
 // form gets the action cancel. Every other request gets a
@@ -234,7 +255,8 @@ func (c *conn) forTurn(m *message) bool {
 func (c *conn) answer(m message) {
 	switch m.Method {
 	case methodPermission:
-		go c.decide(nil, m)
+		// With no turn, decide does not ask, so it does not block.
+		c.decide(nil, m)
 		return
 	case methodElicit:
 		c.elicit(nil, m)
@@ -521,6 +543,10 @@ func (c *conn) callEach(ctx context.Context, method string, params, result any, 
 		}
 		if m.isResponse(id) {
 			return c.result(method, m, result)
+		}
+		if m.isRequest() {
+			c.answer(m)
+			continue
 		}
 		if note != nil && m.Method != "" {
 			note(m)
