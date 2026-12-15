@@ -405,6 +405,10 @@ type mcpEntry struct {
 	Env     map[string]string `json:"env,omitempty"`
 	URL     string            `json:"url,omitempty"`
 	Headers map[string]string `json:"headers,omitempty"`
+	// Timeout is the timeout of a tool call in milliseconds. It wins over
+	// the variable MCP_TOOL_TIMEOUT of the CLI. Checked on Claude Code
+	// 2.1.346.
+	Timeout int `json:"timeout,omitempty"`
 }
 
 // mcpConfig returns servers as the JSON of an mcp.json file, for
@@ -422,6 +426,7 @@ func mcpConfig(servers []agent.MCPServer) (string, error) {
 			Env:     s.Env,
 			URL:     s.URL,
 			Headers: s.Headers,
+			Timeout: s.Timeout,
 		}
 	}
 	data, err := json.Marshal(f)

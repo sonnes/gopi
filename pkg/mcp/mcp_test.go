@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -340,4 +341,87 @@ func TestToolRunClosedSession(t *testing.T) {
 	call := ai.ToolCall{Name: "echo", Input: []byte(`{"message":"hi"}`)}
 	_, err = tools[0].Run(t.Context(), call)
 	assert.Error(t, err)
+}
+
+// addSlow adds a tool that answers when the call ends, so each call
+// waits for its context.
+func addSlow(s *mcpsdk.Server) {
+	mcpsdk.AddTool(
+		s,
+		&mcpsdk.Tool{Name: "slow", Description: "Wait."},
+		func(ctx context.Context, _ *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, any, error) {
+			<-ctx.Done()
+			return nil, nil, ctx.Err()
+		},
+	)
+}
+
+func TestToolRunTimeout(t *testing.T) {
+	session := newSession(t, addEcho, addSlow)
+	tools, err := mcp.Tools(t.Context(), session, mcp.Timeout(50*time.Millisecond))
+	require.NoError(t, err)
+
+	call := ai.ToolCall{Name: "slow", Input: []byte(`{}`)}
+	_, err = find(t, tools, "slow").Run(t.Context(), call)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.ErrorContains(t, err, "tool slow did not answer within 50ms")
+
+	call = ai.ToolCall{Name: "echo", Input: []byte(`{"message":"hi"}`)}
+	got, err := find(t, tools, "echo").Run(t.Context(), call)
+	require.NoError(t, err, "a call that answers in time passes")
+	assert.Equal(t, ai.ToolResult{Content: []ai.Content{ai.Text{Text: "hi"}}}, got)
+}
+
+func TestToolName(t *testing.T) {
+	long := strings.Repeat("a", 70)
+
+	tests := []struct {
+		name   string
+		server string
+		tool   string
+		want   string
+	}{
+		{
+			name:   "valid name",
+			server: "linear",
+			tool:   "search",
+			want:   "mcp__linear__search",
+		},
+		{
+			name:   "dot in the tool",
+			server: "linear",
+			tool:   "issues.search",
+			want:   "mcp__linear__issues_search",
+		},
+		{
+			name:   "dot in the server",
+			server: "my.server",
+			tool:   "echo",
+			want:   "mcp__my_server__echo",
+		},
+		{
+			name:   "prefix only",
+			server: "linear",
+			want:   "mcp__linear__",
+		},
+		{
+			name:   "long name",
+			server: "s",
+			tool:   long,
+			want:   ("mcp__s__" + long)[:64],
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, mcp.ToolName(tt.server, tt.tool))
+		})
+	}
+}
+
+func TestToolNameMatchesConnect(t *testing.T) {
+	session := newSession(t, addRaw("issues.search", &mcpsdk.CallToolResult{}))
+	tools, err := mcp.Tools(t.Context(), session, mcp.Prefix(mcp.ToolName("my.server", "")))
+	require.NoError(t, err)
+	require.Len(t, tools, 1)
+	assert.Equal(t, mcp.ToolName("my.server", "issues.search"), tools[0].Info().Name)
 }

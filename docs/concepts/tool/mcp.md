@@ -38,6 +38,8 @@ flowchart TD
 - `agent.Toolset` is fixed at `agent.New` or `agent.Durable`, so a change of the tool list that a server announces does not reach the model.
 - `mcp.Connect` defers each tool, because one server can have many tools. The search tool loads them, as in [Tool Change](../agent/tool-change.md).
 - The fence does not confine an MCP server, so a stdio server can write any file and use the network.
+- `agent.MCPServer.Timeout` limits one tool call. It takes the key and the unit of an mcp.json entry of Claude Code, so an entry of such a file keeps its meaning. Each driver gives it in the form of its CLI: `timeout` for Claude Code, `tool_timeout_sec` for Codex. The harness ends the call with `mcp.Timeout`. A zero timeout keeps the default of each driver, so a config without it does not change behavior. ACP has no timeout of a server, so the acp and agy drivers ignore it.
+- `mcp.ToolName` holds the only copy of the name rule, and `mcp.NewTransport` holds the only copy of the transport setup. A caller that connects with its own client, to stop a server at its own deadline, uses both, so its tool names and its transports match those of `mcp.Connect`.
 
 ## Map
 
@@ -46,6 +48,7 @@ flowchart TD
 | Change how an MCP tool becomes a tool      | `pkg/mcp/mcp.go`             |
 | Change how a result becomes content        | `pkg/mcp/mcp.go`             |
 | Add a transport, or change the connect     | `pkg/mcp/connect.go`         |
+| Change the timeout of a tool call          | `pkg/mcp/mcp.go`             |
 | Change the fields of a server              | `pkg/agent/mcp.go`           |
 | Change how Claude Code gets the servers    | `pkg/agent/claude/claude.go` |
 | Change how Codex gets the servers          | `pkg/agent/codex/codex.go`   |

@@ -609,9 +609,11 @@ func TestDriverMCP(t *testing.T) {
 			Type:    agent.MCPHTTP,
 			URL:     "http://127.0.0.1:1/mcp",
 			Headers: map[string]string{"Authorization": "Bearer t"},
+			Timeout: 600000,
 		},
 		{
 			Name:    "local",
+			Timeout: 1500,
 			Command: "lw-mcp",
 			Args:    []string{"--quiet"},
 			Env:     map[string]string{"A": "1"},
@@ -619,13 +621,15 @@ func TestDriverMCP(t *testing.T) {
 	}
 	wantServers := map[string]any{
 		"lw": map[string]any{
-			"url":          "http://127.0.0.1:1/mcp",
-			"http_headers": map[string]string{"Authorization": "Bearer t"},
+			"url":              "http://127.0.0.1:1/mcp",
+			"http_headers":     map[string]string{"Authorization": "Bearer t"},
+			"tool_timeout_sec": 600.0,
 		},
 		"local": map[string]any{
-			"command": "lw-mcp",
-			"args":    []string{"--quiet"},
-			"env":     map[string]string{"A": "1"},
+			"command":          "lw-mcp",
+			"args":             []string{"--quiet"},
+			"env":              map[string]string{"A": "1"},
+			"tool_timeout_sec": 1.5,
 		},
 	}
 

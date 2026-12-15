@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,7 +21,8 @@ type echoInput struct {
 	Message string `json:"message"`
 }
 
-// newMCPServer starts an HTTP MCP server with one tool, echo. The
+// newMCPServer starts an HTTP MCP server with two tools: echo, and
+// slow, which answers when its call ends. The
 // server answers 401 to a request without the header Authorization:
 // Bearer token.
 func newMCPServer(t *testing.T, token string) *httptest.Server {
@@ -34,6 +36,14 @@ func newMCPServer(t *testing.T, token string) *httptest.Server {
 				Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: in.Message}},
 			}
 			return res, nil, nil
+		},
+	)
+	mcpsdk.AddTool(
+		server,
+		&mcpsdk.Tool{Name: "slow", Description: "Wait."},
+		func(ctx context.Context, _ *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, any, error) {
+			<-ctx.Done()
+			return nil, nil, ctx.Err()
 		},
 	)
 	handler := mcpsdk.NewStreamableHTTPHandler(
@@ -89,7 +99,7 @@ func TestLoadMCP(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = closeMCP() })
 
-	require.Len(t, tools, 1)
+	require.Len(t, tools, 2)
 	info := tools[0].Info()
 	assert.Equal(t, "mcp__remote__echo", info.Name)
 	assert.True(t, info.Deferred)
@@ -99,6 +109,34 @@ func TestLoadMCP(t *testing.T) {
 	got, err := tools[0].Run(t.Context(), call)
 	require.NoError(t, err)
 	assert.Equal(t, ai.ToolResult{Content: []ai.Content{ai.Text{Text: "hi"}}}, got)
+}
+
+func TestLoadMCPTimeout(t *testing.T) {
+	srv := newMCPServer(t, "secret")
+	path := writeFile(t, `{
+  "mcpServers": {
+    "remote": {
+      "type": "http",
+      "url": "${URL}",
+      "headers": {"Authorization": "Bearer secret"},
+      "timeout": 50
+    }
+  }
+}`)
+
+	tools, closeMCP, err := loadMCP(
+		t.Context(),
+		path,
+		[]string{"URL=" + srv.URL},
+		io.Discard,
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = closeMCP() })
+
+	require.Len(t, tools, 2)
+	call := ai.ToolCall{Name: "mcp__remote__slow", Input: []byte(`{}`)}
+	_, err = tools[1].Run(t.Context(), call)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
 func TestLoadMCPErrors(t *testing.T) {

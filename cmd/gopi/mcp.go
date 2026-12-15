@@ -83,6 +83,7 @@ func expandServer(name string, srv agent.MCPServer, getenv func(string) string) 
 		Env:     expandMap(srv.Env),
 		URL:     expand(srv.URL),
 		Headers: expandMap(srv.Headers),
+		Timeout: srv.Timeout,
 	}
 }
 

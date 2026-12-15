@@ -3,8 +3,10 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,6 +21,7 @@ type Option func(*config)
 type config struct {
 	prefix   string
 	deferred bool
+	timeout  time.Duration
 }
 
 // maxNameLen is the longest tool name that each provider accepts.
@@ -39,6 +42,13 @@ func Prefix(p string) Option {
 // is not deferred.
 func Deferred() Option {
 	return func(c *config) { c.deferred = true }
+}
+
+// Timeout ends each call of a tool after d, with an error that wraps
+// [context.DeadlineExceeded]. The default is no limit: a call ends when
+// its context ends.
+func Timeout(d time.Duration) Option {
+	return func(c *config) { c.timeout = d }
 }
 
 // Tools returns one [tool.Tool] for each tool of the server of s, in the
@@ -87,11 +97,20 @@ func Tools(ctx context.Context, s *mcpsdk.ClientSession, opts ...Option) ([]tool
 		}
 		tools = append(tools, tool.Func(
 			name,
-			runner(s, t.Name),
+			runner(s, t.Name, cfg.timeout),
 			topts...,
 		))
 	}
 	return tools, nil
+}
+
+// ToolName returns the name that the model reads for the tool name of
+// the server, such as "mcp__linear__search". [Connect] gives each tool
+// this name. Each character that a provider rejects, such as the dot,
+// becomes "_", and the name keeps 64 bytes. With an empty name,
+// ToolName returns the prefix of the tools of the server.
+func ToolName(server, name string) string {
+	return toolName(tool.MCPName(server, ""), name)
 }
 
 // toolName returns prefix+name in the form that each provider accepts.
@@ -120,9 +139,24 @@ func toSchema(v any) (*jsonschema.Schema, error) {
 }
 
 // runner returns the run function of the tool name of s. A call with
-// no input sends an empty object, because a server can reject null.
-func runner(s *mcpsdk.ClientSession, name string) func(context.Context, ai.ToolCall) (ai.ToolResult, error) {
+// no input sends an empty object, because a server can reject null. A
+// timeout above zero ends the call after that time.
+func runner(
+	s *mcpsdk.ClientSession,
+	name string,
+	timeout time.Duration,
+) func(context.Context, ai.ToolCall) (ai.ToolResult, error) {
 	return func(ctx context.Context, call ai.ToolCall) (ai.ToolResult, error) {
+		if timeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeoutCause(
+				ctx,
+				timeout,
+				errTimeout,
+			)
+			defer cancel()
+		}
+
 		args := call.Input
 		if len(args) == 0 {
 			args = json.RawMessage(`{}`)
@@ -132,6 +166,15 @@ func runner(s *mcpsdk.ClientSession, name string) func(context.Context, ai.ToolC
 			Arguments: args,
 		}
 		res, err := s.CallTool(ctx, params)
+		timedOut := errors.Is(context.Cause(ctx), errTimeout)
+		if err != nil && timedOut {
+			return ai.ToolResult{}, fmt.Errorf(
+				"mcp: tool %s did not answer within %s: %w",
+				name,
+				timeout,
+				context.DeadlineExceeded,
+			)
+		}
 		if err != nil {
 			return ai.ToolResult{}, fmt.Errorf("mcp: call tool %s: %w", name, err)
 		}
@@ -146,6 +189,10 @@ func runner(s *mcpsdk.ClientSession, name string) func(context.Context, ai.ToolC
 		}, nil
 	}
 }
+
+// errTimeout is the cause of the end of a call at the [Timeout] of the
+// tools. It tells such an end from the end of the context of the caller.
+var errTimeout = errors.New("mcp: tool timeout")
 
 // toContent turns the content of an MCP result into blocks for the
 // model. Text and images keep their type, and a text resource gives its

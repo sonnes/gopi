@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -70,6 +71,7 @@ func newHTTPServer(t *testing.T, token string) *httptest.Server {
 	t.Helper()
 	server := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "test"}, nil)
 	addEcho(server)
+	addSlow(server)
 	handler := mcpsdk.NewStreamableHTTPHandler(
 		func(*http.Request) *mcpsdk.Server { return server },
 		nil,
@@ -108,7 +110,7 @@ func TestConnect(t *testing.T) {
 	t.Cleanup(func() { _ = closeMCP() })
 
 	require.ErrorContains(t, err, `mcp server "broken"`)
-	require.Len(t, tools, 1, "Connect returns the tools of each server that connected")
+	require.Len(t, tools, 2, "Connect returns the tools of each server that connected")
 	info := tools[0].Info()
 	assert.Equal(t, "mcp__remote__echo", info.Name)
 	assert.True(t, info.Deferred)
@@ -151,7 +153,7 @@ func TestConnectSameName(t *testing.T) {
 	tools, closeMCP, err := mcp.Connect(t.Context(), servers, nil)
 	t.Cleanup(func() { _ = closeMCP() })
 
-	require.Len(t, tools, 1, "Connect keeps the first server")
+	require.Len(t, tools, 2, "Connect keeps the first server")
 	assert.Equal(t, "mcp__a_b__echo", tools[0].Info().Name)
 	require.ErrorContains(t, err, `mcp server "a_b"`)
 	assert.ErrorContains(t, err, `"a.b"`)
@@ -207,4 +209,86 @@ func TestConnectNoServers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, tools)
 	assert.NoError(t, closeMCP())
+}
+
+func TestConnectTimeout(t *testing.T) {
+	srv := newHTTPServer(t, "secret")
+	server := httpServer("remote", srv, "secret")
+	server.Timeout = 50
+
+	tools, closeMCP, err := mcp.Connect(t.Context(), []agent.MCPServer{server}, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = closeMCP() })
+
+	call := ai.ToolCall{Name: "mcp__remote__slow", Input: []byte(`{}`)}
+	_, err = tools[1].Run(t.Context(), call)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.ErrorContains(t, err, "did not answer within 50ms")
+}
+
+func TestNewTransportHTTP(t *testing.T) {
+	srv := newHTTPServer(t, "secret")
+	var requests atomic.Int32
+	wrap := func(base http.RoundTripper) http.RoundTripper {
+		return roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			requests.Add(1)
+			return base.RoundTrip(r)
+		})
+	}
+
+	transport, err := mcp.NewTransport(
+		httpServer("remote", srv, "secret"),
+		nil,
+		mcp.WrapHTTP(wrap),
+	)
+	require.NoError(t, err)
+	assert.Nil(t, transport.Cmd)
+
+	client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test"}, nil)
+	session, err := client.Connect(t.Context(), transport, nil)
+	require.NoError(t, err, "the wrapped transport keeps the headers of the server")
+	t.Cleanup(func() { _ = session.Close() })
+	assert.Positive(t, requests.Load(), "each request goes through the wrap")
+}
+
+func TestNewTransportStdio(t *testing.T) {
+	server := agent.MCPServer{
+		Name:    "local",
+		Command: testBinary(t),
+		Args:    []string{"-test.run=^$"},
+	}
+
+	t.Run("the process", func(t *testing.T) {
+		transport, err := mcp.NewTransport(server, []string{testServerEnv + "=echo"})
+		require.NoError(t, err)
+		require.NotNil(t, transport.Cmd)
+
+		client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test"}, nil)
+		session, err := client.Connect(t.Context(), transport, nil)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = session.Close() })
+		assert.NotNil(t, transport.Cmd.Process, "the caller can stop the process")
+	})
+
+	t.Run("the stderr tail", func(t *testing.T) {
+		transport, err := mcp.NewTransport(server, []string{testServerEnv + "=fail"})
+		require.NoError(t, err)
+
+		client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test"}, nil)
+		_, err = client.Connect(t.Context(), transport, nil)
+		require.Error(t, err)
+		assert.Contains(t, transport.Stderr(), "Error: ROOT is not set")
+	})
+}
+
+func TestNewTransportUnknownType(t *testing.T) {
+	_, err := mcp.NewTransport(agent.MCPServer{Name: "old", Type: "sse"}, nil)
+	assert.ErrorContains(t, err, `unknown type "sse"`)
+}
+
+// roundTripFunc is an [http.RoundTripper] from a function.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
 }

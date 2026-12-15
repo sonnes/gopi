@@ -641,7 +641,8 @@ func permissionArgs(c config) []string {
 
 // mcpServers returns servers as the mcp_servers table of the config of
 // the CLI, by name. A stdio server has command, args, and env. An HTTP
-// server has url and http_headers.
+// server has url and http_headers. A server with a timeout has
+// tool_timeout_sec, in seconds.
 func mcpServers(servers []agent.MCPServer) map[string]any {
 	out := make(map[string]any, len(servers))
 	for _, s := range servers {
@@ -659,6 +660,9 @@ func mcpServers(servers []agent.MCPServer) map[string]any {
 			if len(s.Env) > 0 {
 				entry["env"] = s.Env
 			}
+		}
+		if s.Timeout > 0 {
+			entry["tool_timeout_sec"] = s.ToolTimeout().Seconds()
 		}
 		out[s.Name] = entry
 	}

@@ -97,7 +97,7 @@ The agent gets the tools of `Toolset`, then the `Tools` of the config. `harness.
 MCP: []agent.MCPServer{github},
 ```
 
-If a server does not connect, `New` and `Start` fail. `Close` on the agent closes the MCP sessions.
+If a server does not connect, `New` and `Start` fail. `Close` on the agent closes the MCP sessions. A server with a `Timeout` ends each call of its tools at that time, with an error that the model reads.
 
 ## Permissions
 

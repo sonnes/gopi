@@ -27,7 +27,8 @@ const stderrTail = 4 << 10
 
 // Connect connects to each server of servers at the same time, and
 // returns their tools in the order of servers. Each tool is deferred,
-// and its name is "mcp__<server>__<tool>". A stdio server gets environ
+// its name is [ToolName], and a call ends at the
+// [agent.MCPServer.Timeout] of its server. A stdio server gets environ
 // as its environment, then its own Env. The close function closes each
 // session.
 //
@@ -118,7 +119,7 @@ func connect(
 	if srv.Name == "" {
 		return nil, nil, errors.New("a name is required")
 	}
-	transport, stderr, err := newTransport(srv, environ)
+	transport, err := NewTransport(srv, environ)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -129,38 +130,82 @@ func connect(
 	client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "gopi"}, nil)
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
-		return nil, nil, withStderr(err, stderr)
+		return nil, nil, withStderr(err, transport.Stderr())
 	}
 
 	tools, err := Tools(
 		ctx,
 		session,
-		Prefix(tool.MCPName(srv.Name, "")),
+		Prefix(ToolName(srv.Name, "")),
 		Deferred(),
+		Timeout(srv.ToolTimeout()),
 	)
 	if err != nil {
 		_ = session.Close()
-		return nil, nil, withStderr(err, stderr)
+		return nil, nil, withStderr(err, transport.Stderr())
 	}
 	return session, tools, nil
 }
 
-// withStderr adds the stderr of a stdio server to err. stderr is nil
-// for an HTTP server.
-func withStderr(err error, stderr *tailBuffer) error {
-	if stderr == nil {
-		return err
-	}
-	text := strings.TrimSpace(stderr.String())
+// withStderr adds the stderr of a stdio server to err.
+func withStderr(err error, stderr string) error {
+	text := strings.TrimSpace(stderr)
 	if text == "" {
 		return err
 	}
 	return fmt.Errorf("%w. stderr:\n%s", err, text)
 }
 
-// newTransport returns the transport of the type of srv. For a stdio
-// server, it also returns the buffer that keeps the end of its stderr.
-func newTransport(srv agent.MCPServer, environ []string) (mcpsdk.Transport, *tailBuffer, error) {
+// TransportOption sets an option of [NewTransport].
+type TransportOption func(*transportConfig)
+
+type transportConfig struct {
+	wrap func(http.RoundTripper) http.RoundTripper
+}
+
+// WrapHTTP gives the round tripper of an HTTP server to wrap, and sends
+// each request through the round tripper that wrap returns. A caller
+// can then end each request at its own deadline. The wrapped round
+// tripper gets each request with the headers of the server. A stdio
+// server ignores it. The default is [http.DefaultTransport].
+func WrapHTTP(wrap func(http.RoundTripper) http.RoundTripper) TransportOption {
+	return func(c *transportConfig) { c.wrap = wrap }
+}
+
+// Transport is the transport of one server, for
+// [mcpsdk.Client.Connect]. A caller that connects with its own client
+// uses it to stop a stdio server and to read its stderr.
+type Transport struct {
+	mcpsdk.Transport
+
+	// Cmd is the process of a stdio server, and nil for an HTTP
+	// server. The connect starts it, so its Process is nil before the
+	// connect. A caller can kill the process when the close of the
+	// session does not end in time.
+	Cmd *exec.Cmd
+
+	// stderr keeps the end of the stderr of a stdio server.
+	stderr *tailBuffer
+}
+
+// Stderr returns the last 4 KiB of the stderr of a stdio server, and ""
+// for an HTTP server.
+func (t *Transport) Stderr() string {
+	if t.stderr == nil {
+		return ""
+	}
+	return t.stderr.String()
+}
+
+// NewTransport returns the transport of the type of srv. A stdio server
+// gets environ as its environment, then its own Env. Each request to an
+// HTTP server carries the Headers of srv. [Connect] connects with it.
+func NewTransport(srv agent.MCPServer, environ []string, opts ...TransportOption) (*Transport, error) {
+	var cfg transportConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+
 	switch srv.Type {
 	case "", agent.MCPStdio:
 		stderr := &tailBuffer{max: stderrTail}
@@ -170,25 +215,33 @@ func newTransport(srv agent.MCPServer, environ []string) (mcpsdk.Transport, *tai
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}
 		cmd.Stderr = stderr
-		return &mcpsdk.CommandTransport{Command: cmd}, stderr, nil
+		return &Transport{
+			Transport: &mcpsdk.CommandTransport{Command: cmd},
+			Cmd:       cmd,
+			stderr:    stderr,
+		}, nil
 	case agent.MCPHTTP:
+		var base http.RoundTripper = http.DefaultTransport
+		if cfg.wrap != nil {
+			base = cfg.wrap(base)
+		}
 		client := &http.Client{
 			Transport: headerTransport{
 				headers: srv.Headers,
-				base:    http.DefaultTransport,
+				base:    base,
 			},
 		}
 		transport := &mcpsdk.StreamableClientTransport{
 			Endpoint:   srv.URL,
 			HTTPClient: client,
-			// The tools are fixed after Connect, so a message that a
+			// The tools are fixed after the connect, so a message that a
 			// server starts, such as a change of its tools, has no
-			// reader. Connect opens no stream for them.
+			// reader. The transport opens no stream for them.
 			DisableStandaloneSSE: true,
 		}
-		return transport, nil, nil
+		return &Transport{Transport: transport}, nil
 	default:
-		return nil, nil, fmt.Errorf("unknown type %q: use %s or %s", srv.Type, agent.MCPStdio, agent.MCPHTTP)
+		return nil, fmt.Errorf("unknown type %q: use %s or %s", srv.Type, agent.MCPStdio, agent.MCPHTTP)
 	}
 }
 

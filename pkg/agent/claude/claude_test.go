@@ -692,6 +692,7 @@ func TestConfig(t *testing.T) {
 				Type:    agent.MCPHTTP,
 				URL:     "http://127.0.0.1:1/mcp",
 				Headers: map[string]string{"Authorization": "Bearer t"},
+				Timeout: 600000,
 			}},
 		},
 		claude.Binary("/opt/claude"),
@@ -720,7 +721,7 @@ func TestConfig(t *testing.T) {
 		"--permission-mode", "acceptEdits",
 		"--disallowedTools", "WebFetch",
 		"--tools", "Read,Glob,ExitPlanMode,ToolSearch",
-		"--mcp-config", `{"mcpServers":{"lw":{"type":"http","url":"http://127.0.0.1:1/mcp","headers":{"Authorization":"Bearer t"}}}}`,
+		"--mcp-config", `{"mcpServers":{"lw":{"type":"http","url":"http://127.0.0.1:1/mcp","headers":{"Authorization":"Bearer t"},"timeout":600000}}}`,
 	}, cmd.Args)
 	assert.Equal(t, "/work", cmd.Dir)
 	assert.Contains(t, cmd.Env, "FOO=bar")
