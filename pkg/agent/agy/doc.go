@@ -41,6 +41,12 @@
 //     skills that it loads for the session, so the list has no other
 //     skill of ~/.agents/skills.
 //
+// agy from 1.5.0 takes a session/prompt during a turn, so the driver
+// sets the [acp.Steer] option, and the runner is an [agent.Steerer]. A
+// probe of agy 1.5.31 showed that agy ends the open prompt with
+// end_turn when the steer arrives, while a tool call still runs, and
+// that the model reads the steer at its next model call.
+//
 // agy runs a subagent with its tool invoke_subagent. ACP sends no event
 // of the subagent: the tool call has the kind "other" and ends at
 // once with no output. The text of the subagent comes later in the turn

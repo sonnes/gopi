@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
 	"github.com/sonnes/gopi/pkg/agent/internal/cliagent"
 	"github.com/sonnes/gopi/pkg/ai"
+	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
 )
 
@@ -77,6 +79,49 @@ type turn struct {
 	// queue holds the updates that wait for the open calls to end: a
 	// chunk, a tool_call, and the result of a call that did not start.
 	queue []update
+
+	// steer sends the steers of the runner during the turn, or is nil
+	// for a runner with no [Steer] option.
+	steer *steering
+	// prompts are the IDs of the session/prompt requests of the turn
+	// that have no result, in the order of their send: the prompt of the
+	// run, then each steer.
+	prompts []int64
+	// sent are the steers that the turn sent, in order. A steer that the
+	// log keeps is marked kept.
+	sent []sentSteer
+	// early is the usage of the prompt results that came before the
+	// result of the last prompt.
+	early ai.Usage
+}
+
+// steering is what a turn needs from its runner to send a steer.
+type steering struct {
+	// ready gets a value when a steer waits.
+	ready <-chan struct{}
+	// take removes and returns the steers that wait.
+	take func() []session.Entry
+	// giveBack puts back the steers of a prompt that the agent did not
+	// take.
+	giveBack func([]session.Entry)
+	// addBlocks adds to the count of the user text blocks of the
+	// session, and returns the Ref of the next turn.
+	addBlocks func(ctx context.Context, n int) (string, error)
+	// images reports that the agent takes image blocks.
+	images bool
+}
+
+// sentSteer is a steer that the agent got as a session/prompt.
+type sentSteer struct {
+	// id is the ID of its session/prompt.
+	id      int64
+	entries []session.Entry
+	// blocks is the count of its text blocks, and ref is the Ref of the
+	// messages after it.
+	blocks int
+	ref    string
+	// kept reports that the log keeps the steer.
+	kept bool
 }
 
 // run sends the prompt, and maps the updates until the result of the
@@ -105,48 +150,81 @@ func (t *turn) run(ctx context.Context, prompt []contentBlock) (ai.Usage, error)
 		t.rejected = true
 		return ai.Usage{}, err
 	}
+	t.prompts = []int64{id}
+	var steerReady <-chan struct{}
+	if t.steer != nil {
+		steerReady = t.steer.ready
+	}
 	stop := cliagent.Watch(ctx)
 	for {
 		select {
+		case <-steerReady:
+			if ctx.Err() != nil {
+				// A cancelled turn sends no steer, so it stays for
+				// TakeSteer.
+				continue
+			}
+			if err := t.sendSteer(ctx); err != nil {
+				return t.abandon(ctx, err)
+			}
 		case m, ok := <-t.conn.inbox:
 			if !ok {
-				t.dead = true
 				if ctx.Err() == nil {
-					return ai.Usage{}, t.conn.exitErr()
+					return t.abandon(ctx, t.conn.exitErr())
 				}
 				// The agent exited after the cancel, so the run ends
 				// as a cancel, with the text so far.
-				t.queue = nil
-				if err := t.flush(ctx); err != nil {
-					return ai.Usage{}, err
-				}
-				return ai.Usage{}, t.end(ctx, ai.StopReasonAborted, ctx.Err())
+				t.dead = true
+				return t.endAborted(ctx)
 			}
-			if m.isResponse(id) {
+			last, ok := t.promptOf(m)
+			if ok && last {
 				return t.finish(ctx, m)
+			}
+			if ok {
+				if err := t.endEarly(ctx, m); err != nil {
+					return t.abandon(ctx, err)
+				}
+				continue
 			}
 			if err := t.apply(ctx, m); err != nil {
 				// The turn goes on in the agent, and the log lost a
 				// message, so the process does not serve the next run.
-				t.dead = true
-				return ai.Usage{}, err
+				return t.abandon(ctx, err)
 			}
 		case <-stop.Done:
 			stop.Fire()
 			cancel := cancelParams{SessionID: t.sessionID}
 			if err := t.conn.notify(methodCancel, cancel); err != nil {
-				t.dead = true
-				return ai.Usage{}, ctx.Err()
+				return t.abandon(ctx, ctx.Err())
 			}
 		case <-stop.Deadline:
 			t.dead = true
-			t.queue = nil
-			if err := t.flush(ctx); err != nil {
-				return ai.Usage{}, err
-			}
-			return ai.Usage{}, t.end(ctx, ai.StopReasonAborted, ctx.Err())
+			return t.endAborted(ctx)
 		}
 	}
+}
+
+// abandon ends a turn that fails with err while the agent may go on, so
+// the process does not serve the next run. It returns the usage of the
+// prompts that ended before. The log drops the open
+// message, which the agent did not end, and keeps each steer that the
+// agent got, because the count of the Ref has its blocks.
+func (t *turn) abandon(ctx context.Context, err error) (ai.Usage, error) {
+	t.dead = true
+	t.dropOpen()
+	return t.early, errors.Join(err, t.keepSteers(ctx))
+}
+
+// endAborted ends a cancelled turn whose agent did not end it: the log
+// keeps the text so far, then each steer that the agent got.
+func (t *turn) endAborted(ctx context.Context) (ai.Usage, error) {
+	t.queue = nil
+	if err := t.flush(ctx); err != nil {
+		return t.early, err
+	}
+	err := t.end(ctx, ai.StopReasonAborted, ctx.Err())
+	return t.early, errors.Join(err, t.keepSteers(ctx))
 }
 
 // finish ends the turn with the result m of session/prompt. Each call
@@ -156,21 +234,25 @@ func (t *turn) run(ctx context.Context, prompt []contentBlock) (ai.Usage, error)
 func (t *turn) finish(ctx context.Context, m message) (ai.Usage, error) {
 	var res promptResult
 	if err := t.conn.result(methodPrompt, m, &res); err != nil {
-		t.rejected = m.Error != nil && m.Error.Code == errInvalidParams
-		return ai.Usage{}, err
+		if len(t.sent) == 0 {
+			// The failed prompt is the prompt of the run.
+			t.rejected = m.Error != nil && m.Error.Code == errInvalidParams
+			return t.early, err
+		}
+		return t.early, errors.Join(err, t.failSteer(ctx, m))
 	}
 	if ctx.Err() != nil {
 		t.queue = nil
 	}
 	for {
 		if err := t.flush(ctx); err != nil {
-			return ai.Usage{}, err
+			return t.early, err
 		}
 		if ctx.Err() != nil || len(t.open) == 0 {
 			break
 		}
 		if err := t.endUnfinished(ctx); err != nil {
-			return ai.Usage{}, err
+			return t.early, err
 		}
 	}
 	reason := stopReason(res.StopReason)
@@ -181,12 +263,156 @@ func (t *turn) finish(ctx context.Context, m message) (ai.Usage, error) {
 	}
 	reply := t.reply()
 	if err := t.end(ctx, reason, nil); err != nil {
-		return ai.Usage{}, err
+		return t.early, err
+	}
+	if err := t.keepSteers(ctx); err != nil {
+		return t.early, err
 	}
 	if runErr == nil && t.turnCheck != nil {
 		runErr = t.turnCheck(res.StopReason, reply)
 	}
-	return usage(res.Usage), runErr
+	return t.early.Add(usage(res.Usage)), runErr
+}
+
+// promptOf reports whether m is the result of a session/prompt of the
+// turn, and whether that prompt is the last one that the turn sent.
+func (t *turn) promptOf(m message) (last, ok bool) {
+	for i, id := range t.prompts {
+		if m.isResponse(id) {
+			return i == len(t.prompts)-1, true
+		}
+	}
+	return false, false
+}
+
+// sendSteer sends the steers that wait as one session/prompt, during the
+// turn. The agent ends the open prompt, and the rest of the turn comes
+// under the new one. The log keeps the steers later, at the point where
+// the model reads them: see [turn.keepSteers]. A steer with no text and
+// no file has nothing for the model, so the log keeps it then too.
+func (t *turn) sendSteer(ctx context.Context) error {
+	entries := t.steer.take()
+	if len(entries) == 0 {
+		return nil
+	}
+	blocks := promptBlocks("", cliagent.Input(entries), t.steer.images)
+	if len(blocks) == 0 {
+		t.sent = append(t.sent, sentSteer{entries: entries})
+		return nil
+	}
+	params := promptParams{
+		SessionID: t.sessionID,
+		Prompt:    blocks,
+	}
+	id, err := t.conn.request(methodPrompt, params)
+	if err != nil {
+		t.steer.giveBack(entries)
+		return err
+	}
+	n := textBlocks(blocks)
+	ref, err := t.steer.addBlocks(ctx, n)
+	t.prompts = append(t.prompts, id)
+	t.sent = append(t.sent, sentSteer{
+		id:      id,
+		entries: entries,
+		blocks:  n,
+		ref:     ref,
+	})
+	return err
+}
+
+// endEarly reads the result of a prompt that a later steer ended. Its
+// usage adds to the usage of the turn, which goes on. If no call is
+// open or pending, the reply to the prompt ends, the log keeps the
+// steers after it, and the turn check reads the reply. An error of the
+// check fails the run, as at the end of a turn.
+func (t *turn) endEarly(ctx context.Context, m message) error {
+	var res promptResult
+	if err := t.conn.result(methodPrompt, m, &res); err != nil {
+		return err
+	}
+	t.prompts = slices.DeleteFunc(t.prompts, func(id int64) bool {
+		return m.isResponse(id)
+	})
+	t.early = t.early.Add(usage(res.Usage))
+	if len(t.pending) > 0 || len(t.open) > 0 {
+		return nil
+	}
+	reply := t.reply()
+	if err := t.end(ctx, stopReason(res.StopReason), nil); err != nil {
+		return err
+	}
+	if err := t.keepSteers(ctx); err != nil {
+		return err
+	}
+	if t.turnCheck == nil {
+		return nil
+	}
+	return t.turnCheck(res.StopReason, reply)
+}
+
+// keepSteers stores the steers that the agent got, after the results of
+// the open calls and before the next reply, because the model reads a
+// steer at its next model call. The messages after a steer get its Ref,
+// because the session got its text blocks.
+func (t *turn) keepSteers(ctx context.Context) error {
+	for i := range t.sent {
+		s := &t.sent[i]
+		if s.kept {
+			continue
+		}
+		s.kept = true
+		entries := slices.Clone(s.entries)
+		if s.ref != "" {
+			for i := range entries {
+				if entries[i].Kind == "" {
+					entries[i].Ref = s.ref
+				}
+			}
+			t.emitter.Ref = s.ref
+		}
+		if err := t.emitter.Input(ctx, entries); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// failSteer ends a turn whose last prompt, the prompt of a steer,
+// failed with m. The agent did not keep that prompt, so its text blocks
+// leave the count, and the steer goes back to the runner for TakeSteer
+// if the log does not keep it yet. The agent took each other steer, so
+// the log keeps them.
+func (t *turn) failSteer(ctx context.Context, m message) error {
+	i := slices.IndexFunc(t.sent, func(s sentSteer) bool {
+		return s.id != 0 && m.isResponse(s.id)
+	})
+	var err error
+	if i >= 0 {
+		failed := t.sent[i]
+		t.sent = slices.Delete(t.sent, i, i+1)
+		if !failed.kept {
+			t.steer.giveBack(failed.entries)
+		}
+		if failed.blocks > 0 {
+			_, err = t.steer.addBlocks(ctx, -failed.blocks)
+		}
+	}
+	t.dropOpen()
+	return errors.Join(err, t.keepSteers(ctx))
+}
+
+// dropOpen drops the open assistant message with its pending calls,
+// because the agent did not end it. The log keeps no message that the
+// agent did not end.
+func (t *turn) dropOpen() {
+	t.endBlock()
+	t.emitter.Drop()
+	t.blocks = 0
+	t.kind = ""
+	t.pending = nil
+	clear(t.index)
+	clear(t.fields)
 }
 
 // reply returns the content of the open message, or nil if no message
@@ -453,6 +679,9 @@ func (t *turn) result(ctx context.Context, id string, result ai.ToolResult) erro
 	}
 	if len(t.open) > 0 {
 		return nil
+	}
+	if err := t.keepSteers(ctx); err != nil {
+		return err
 	}
 	queue := t.queue
 	t.queue = nil

@@ -183,8 +183,25 @@
 // If the last list has no compact, or if no run made a list, Compact
 // fails with [errors.ErrUnsupported].
 //
-// The runner implements no [agent.Steerer] and no [agent.Waker],
-// because ACP v1 has no call that adds a message to a running turn.
+// # Steer
+//
+// ACP v1 has no call that adds a message to a running turn. With the
+// [Steer] option, the runner is an [agent.Steerer] for an agent that
+// takes a session/prompt during a turn. A steer goes to the agent at
+// once, as a second session/prompt. The agent ends the open prompt, and
+// the rest of the turn comes under the prompt of the steer. So the
+// result of a prompt does not end the run while a later prompt is
+// open, and the usage of the run is the sum of the results. The agent
+// sends no echo of a steer, and the model reads it at its next model
+// call, so the log keeps the steer after the results of the open tool
+// calls, before the next reply. The text blocks of a steer add to the
+// count of the Ref, as the replay of session/load has them. A steer
+// that no turn sent, and a steer of a prompt that the agent failed,
+// stay for TakeSteer, and the host runs them next. A cancelled turn
+// sends no steer. Without the option, the runner is no steerer.
+//
+// The runner implements no [agent.Waker], because ACP v1 has no call
+// for a turn that the agent starts on its own.
 //
 // The reasons are in docs/concepts/agent/acp.md.
 package acp

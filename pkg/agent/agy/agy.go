@@ -97,6 +97,7 @@ func Driver(opts ...Option) agent.Driver {
 		acp.ToolCall(toolCall),
 		acp.ToolResult(commandResult),
 		acp.TurnCheck(checkTurn),
+		acp.Steer(),
 		acp.InputKeys(inputKeys),
 	)
 	return driver{

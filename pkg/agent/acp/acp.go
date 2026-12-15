@@ -56,6 +56,7 @@ type options struct {
 	turnCheck  turnCheckFunc
 	modes      map[permission.Mode]string
 	inputKeys  map[string]string
+	steer      bool
 }
 
 // Name sets the name of the CLI: the result of CLI, the start of each
@@ -144,6 +145,17 @@ func TurnCheck(fn func(stopReason string, reply []ai.Content) error) Option {
 	return func(o *options) { o.turnCheck = fn }
 }
 
+// Steer makes the runner an [agent.Steerer]. A steer goes to the agent
+// at once, as a session/prompt during the turn. ACP v1 has no steer, so
+// set it only for an agent that takes a prompt during a turn, such as
+// the Antigravity CLI from 1.5.0. Such an agent ends the open
+// session/prompt when the steer arrives, and the rest of the turn comes
+// under the prompt of the steer. Without it, the runner is no steerer,
+// and a host holds a message until the run ends.
+func Steer() Option {
+	return func(o *options) { o.steer = true }
+}
+
 // InputKeys maps an input key of the agent to the input key of gopi
 // that a permission rule reads, such as "CommandLine" to "command". The
 // call of a permission question gets the key of gopi next to the key of
@@ -224,13 +236,18 @@ func (d driver) Start(ctx context.Context, c agent.Config) (agent.Runner, error)
 	if err != nil {
 		return nil, err
 	}
-	return &runner{
-		opts:    d.opts,
-		core:    core,
-		cfgs:    cfgs,
-		session: resume.New(d.opts.name),
-		skills:  d.skills,
-	}, nil
+	r := &runner{
+		opts:       d.opts,
+		core:       core,
+		cfgs:       cfgs,
+		session:    resume.New(d.opts.name),
+		skills:     d.skills,
+		steerReady: make(chan struct{}, 1),
+	}
+	if d.opts.steer {
+		return steerRunner{r}, nil
+	}
+	return r, nil
 }
 
 // withoutSkillTool returns c with no skill tool. The agent has no skill
@@ -448,6 +465,63 @@ type runner struct {
 	// the next prompt must carry the sections of the log, because the
 	// agent has no system prompt of the client.
 	fresh bool
+
+	// steerMu guards steer, and the send and the drain of steerReady.
+	// steer holds the entries of the steers that no turn sent.
+	// steerReady tells the active run that a steer waits.
+	steerMu    sync.Mutex
+	steer      []session.Entry
+	steerReady chan struct{}
+}
+
+// steerRunner is the runner of a driver with the [Steer] option.
+type steerRunner struct {
+	*runner
+}
+
+// Steer implements [agent.Steerer]. The active run sends the text and
+// the files of entries to the agent at once, as a session/prompt. The
+// log keeps the entries after the results of the open tool calls,
+// before the next reply, because the model reads them at its next
+// model call. With no active run, Steer keeps the entries for
+// [steerRunner.TakeSteer]. Steer is safe for concurrent use.
+func (s steerRunner) Steer(entries ...session.Entry) {
+	s.steerMu.Lock()
+	defer s.steerMu.Unlock()
+	s.steer = append(s.steer, entries...)
+	select {
+	case s.steerReady <- struct{}{}:
+	default:
+	}
+}
+
+// TakeSteer implements [agent.Steerer]. It removes the entries of the
+// steers that no run sent. A host runs them next.
+func (s steerRunner) TakeSteer() []session.Entry {
+	return s.takeSteer()
+}
+
+// takeSteer removes and returns the entries of the steers that no run
+// sent, and drains the signal of steerReady. Steer sets the signal
+// under the same lock, so a signal stays only while a steer waits, and
+// the next run does not send a steer that a host took.
+func (r *runner) takeSteer() []session.Entry {
+	r.steerMu.Lock()
+	defer r.steerMu.Unlock()
+	out := r.steer
+	r.steer = nil
+	select {
+	case <-r.steerReady:
+	default:
+	}
+	return out
+}
+
+// giveBack puts entries before the waiting steers, for TakeSteer.
+func (r *runner) giveBack(entries []session.Entry) {
+	r.steerMu.Lock()
+	defer r.steerMu.Unlock()
+	r.steer = append(slices.Clone(entries), r.steer...)
 }
 
 // Log implements [agent.Runner].
@@ -644,6 +718,15 @@ func (r *runner) run(ctx context.Context, entries []session.Entry, push func(age
 		toolResult: cfg.toolResult,
 		turnCheck:  cfg.turnCheck,
 		commands:   r.keepCommands,
+	}
+	if r.opts.steer {
+		t.steer = &steering{
+			ready:     r.steerReady,
+			take:      r.takeSteer,
+			giveBack:  r.giveBack,
+			addBlocks: r.addBlocks,
+			images:    images,
+		}
 	}
 	fresh := r.fresh
 	r.fresh = false
