@@ -151,6 +151,20 @@ type approvalParams struct {
 	Reason  string `json:"reason"`
 }
 
+// elicitationParams are the parameters of an mcpServer/elicitation/request
+// request. Codex asks for approval of an MCP tool call with a form
+// elicitation of its own: Meta.Kind is "mcp_tool_call", and
+// Meta.ToolParams holds the arguments of the call. The request names
+// the server, but not the tool or the item of the call.
+type elicitationParams struct {
+	ServerName string `json:"serverName"`
+	Message    string `json:"message"`
+	Meta       struct {
+		Kind       string          `json:"codex_approval_kind"`
+		ToolParams json.RawMessage `json:"tool_params"`
+	} `json:"_meta"`
+}
+
 type turnInterruptParams struct {
 	ThreadID string `json:"threadId"`
 	TurnID   string `json:"turnId"`

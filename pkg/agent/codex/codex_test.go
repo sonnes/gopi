@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -404,6 +405,12 @@ func TestServerRequests(t *testing.T) {
 			name:     "unknown request gets an error",
 			file:     "unknown_request.trace",
 			input:    "Ask me.",
+			wantText: "No answer.",
+		},
+		{
+			name:     "an elicitation that is not an approval gets an error",
+			file:     "mcp_elicitation.trace",
+			input:    "Search the docs for go.",
 			wantText: "No answer.",
 		},
 	}
@@ -1056,6 +1063,89 @@ func TestApprove(t *testing.T) {
 	}
 }
 
+func TestApproveMCPToolCall(t *testing.T) {
+	search := ai.ToolCall{
+		ID:    "call_1",
+		Name:  "mcp__docs__search",
+		Input: json.RawMessage(`{"query":"go"}`),
+	}
+	allow := func(ai.ToolCall) agent.Decision {
+		return agent.Decision{Allow: true}
+	}
+	deny := func(ai.ToolCall) agent.Decision {
+		return agent.Decision{}
+	}
+	tests := []struct {
+		name   string
+		file   string
+		config agent.Config
+		// approve answers the approve function. Nil gives no function.
+		approve   func(ai.ToolCall) agent.Decision
+		wantAsked []ai.ToolCall
+		wantText  string
+	}{
+		{
+			name:      "the approve function allows the call",
+			file:      "mcp_approval_accept.trace",
+			approve:   allow,
+			wantAsked: []ai.ToolCall{search},
+			wantText:  "Found it.",
+		},
+		{
+			name:      "the approve function denies the call",
+			file:      "mcp_approval.trace",
+			approve:   deny,
+			wantAsked: []ai.ToolCall{search},
+			wantText:  "The call was declined.",
+		},
+		{
+			name: "a Deny rule declines the call before the approve function",
+			file: "mcp_approval.trace",
+			config: agent.Config{
+				Deny: []string{"mcp__docs__search(*)"},
+			},
+			approve:  allow,
+			wantText: "The call was declined.",
+		},
+		{
+			name: "the rules pass the call to the approve function",
+			file: "mcp_approval_accept.trace",
+			config: agent.Config{
+				Deny: []string{"Bash(rm *)"},
+			},
+			approve:   allow,
+			wantAsked: []ai.ToolCall{search},
+			wantText:  "Found it.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useTraces(t, []string{tt.file})
+			var asked []ai.ToolCall
+			if tt.approve != nil {
+				tt.config.Approve = func(_ context.Context, req agent.ApprovalRequest) (agent.Decision, error) {
+					asked = append(asked, req.Call)
+					return tt.approve(req.Call), nil
+				}
+			}
+			a := newAgent(t, tt.config)
+
+			events, msgs, err := collect(a.Run(context.Background(), session.Text("Search the docs for go.")))
+			require.NoError(t, err, "the trace matches the decision")
+			emittest.CheckEvents(t, events)
+			checkLog(t, a)
+			require.Len(t, asked, len(tt.wantAsked))
+			for i, want := range tt.wantAsked {
+				assert.Equal(t, want.ID, asked[i].ID)
+				assert.Equal(t, want.Name, asked[i].Name)
+				assert.JSONEq(t, string(want.Input), string(asked[i].Input))
+			}
+			require.NotEmpty(t, msgs)
+			assert.Equal(t, tt.wantText, msgs[len(msgs)-1].Text())
+		})
+	}
+}
+
 func TestRunNotLoggedIn(t *testing.T) {
 	useTraces(t, []string{"unauthorized.trace"})
 	a := newAgent(t, agent.Config{})
@@ -1332,6 +1422,100 @@ func TestRulesCheckEachApprovalRequest(t *testing.T) {
 			emittest.CheckEvents(t, events)
 			checkLog(t, a)
 			assert.Equal(t, tt.wantAsked, asked)
+		})
+	}
+}
+
+func TestMCPApprovalCallPicksTheItem(t *testing.T) {
+	search := ai.ToolCall{
+		ID:    "call_1",
+		Name:  "mcp__docs__search",
+		Input: json.RawMessage(`{"query":"go"}`),
+	}
+	fetch := ai.ToolCall{
+		ID:    "call_2",
+		Name:  "mcp__docs__fetch",
+		Input: json.RawMessage(`{"query":"go"}`),
+	}
+	other := ai.ToolCall{
+		ID:    "call_3",
+		Name:  "mcp__tracker__search",
+		Input: json.RawMessage(`{"query":"rust"}`),
+	}
+	request := func(text, params string) message {
+		p := `{"serverName":"docs","message":` + strconv.Quote(text) +
+			`,"_meta":{"codex_approval_kind":"mcp_tool_call","tool_params":` + params + `}}`
+		return message{Params: json.RawMessage(p)}
+	}
+	tests := []struct {
+		name         string
+		open         []ai.ToolCall
+		asked        []string
+		req          message
+		wantApproval bool
+		wantKnown    bool
+		wantID       string
+	}{
+		{
+			name:         "the only item of the server",
+			open:         []ai.ToolCall{search, other},
+			req:          request(`Allow the docs MCP server to run tool "search"?`, `{"query":"go"}`),
+			wantApproval: true,
+			wantKnown:    true,
+			wantID:       "call_1",
+		},
+		{
+			name:         "the tool name in the message picks one of two items with the same arguments",
+			open:         []ai.ToolCall{search, fetch},
+			req:          request(`Allow the docs MCP server to run tool "fetch"?`, `{"query":"go"}`),
+			wantApproval: true,
+			wantKnown:    true,
+			wantID:       "call_2",
+		},
+		{
+			name:         "an item that a request named is not named again",
+			open:         []ai.ToolCall{search, fetch},
+			asked:        []string{"call_1"},
+			req:          request(`Run it?`, `{"query":"go"}`),
+			wantApproval: true,
+			wantKnown:    true,
+			wantID:       "call_2",
+		},
+		{
+			name:         "two different calls that nothing picks are not known",
+			open:         []ai.ToolCall{search, fetch},
+			req:          request(`Run it?`, `{"query":"go"}`),
+			wantApproval: true,
+		},
+		{
+			name:         "no item of the server is not known",
+			open:         []ai.ToolCall{other},
+			req:          request(`Allow the docs MCP server to run tool "search"?`, `{"query":"go"}`),
+			wantApproval: true,
+		},
+		{
+			name: "a form of a server is not an approval",
+			open: []ai.ToolCall{search},
+			req:  message{Params: json.RawMessage(`{"serverName":"docs","message":"Pick a space."}`)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &conn{
+				items: make(map[string]ai.ToolCall),
+				asked: make(map[string]bool),
+			}
+			for _, call := range tt.open {
+				c.items[call.ID] = call
+			}
+			for _, id := range tt.asked {
+				c.asked[id] = true
+			}
+
+			call, isApproval, known := c.mcpApprovalCall(tt.req)
+			assert.Equal(t, tt.wantApproval, isApproval)
+			assert.Equal(t, tt.wantKnown, known)
+			assert.Equal(t, tt.wantID, call.ID)
 		})
 	}
 }

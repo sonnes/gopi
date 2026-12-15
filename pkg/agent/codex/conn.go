@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +18,7 @@ import (
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/permission"
+	"github.com/sonnes/gopi/pkg/tool"
 )
 
 // inboxSize is the number of messages that the reader holds for the
@@ -68,6 +71,10 @@ type conn struct {
 	// not complete, by item ID. An approval request names its item, so
 	// the approve function gets the same call as the log.
 	items map[string]ai.ToolCall
+	// asked holds the ID of each MCP tool item of items that an
+	// approval request named. A later request of the same server does
+	// not name it again.
+	asked map[string]bool
 
 	// set is the gopi set that the process got, and skillKey is the
 	// key of its skill list.
@@ -92,6 +99,7 @@ func dial(p cliproc.Pipes, approve agent.ApproveFunc, dir string) *conn {
 		exited:  make(chan struct{}),
 		done:    make(chan struct{}),
 		items:   make(map[string]ai.ToolCall),
+		asked:   make(map[string]bool),
 	}
 	go c.read()
 	return c
@@ -141,6 +149,7 @@ func (c *conn) track(m message) {
 	defer c.itemsMu.Unlock()
 	if completed {
 		delete(c.items, it.ID)
+		delete(c.asked, it.ID)
 		return
 	}
 	call, ok := toolCall(it)
@@ -153,34 +162,51 @@ func (c *conn) track(m message) {
 const (
 	methodCommandApproval    = "item/commandExecution/requestApproval"
 	methodFileChangeApproval = "item/fileChange/requestApproval"
+	// methodElicitation asks the client to fill a form for an MCP
+	// server. Codex also sends it to ask for approval of an MCP tool
+	// call. See [elicitationParams].
+	methodElicitation = "mcpServer/elicitation/request"
 )
+
+// approvalKindMCPToolCall is the codex_approval_kind of an elicitation
+// that asks for approval of an MCP tool call.
+const approvalKindMCPToolCall = "mcp_tool_call"
 
 // answer responds to a request from the server. The checks and the
 // approve function answer an approval request in their own goroutine,
 // so that the reader goes on. Without both, or without the call of the
-// request, the agent declines. It grants no extra permissions. Every
-// other request gets a method-not-found error.
+// request, the agent declines. It grants no extra permissions. An
+// elicitation that is not the approval of an MCP tool call, and every
+// other request, gets a method-not-found error.
 func (c *conn) answer(m message) {
 	res := response{ID: m.ID}
+	decides := c.approve != nil || c.checks != nil
 	switch m.Method {
 	case methodCommandApproval, methodFileChangeApproval:
 		call, known := c.approvalCall(m)
-		decides := c.approve != nil || c.checks != nil
 		if decides && known {
-			go c.decide(m.ID, call, approvalReason(m))
+			go c.decide(m.ID, call, approvalReason(m), decisionResult)
 			return
 		}
-		res.Result = decisionResult(decisionDecline)
+		res.Result = decisionResult(false)
+	case methodElicitation:
+		call, isApproval, known := c.mcpApprovalCall(m)
+		if !isApproval {
+			res.Error = methodNotFound(m.Method)
+			break
+		}
+		if decides && known {
+			go c.decide(m.ID, call, "", elicitationResult)
+			return
+		}
+		res.Result = elicitationResult(false)
 	case "item/permissions/requestApproval":
 		res.Result = map[string]any{
 			"permissions": map[string]any{},
 			"scope":       "turn",
 		}
 	default:
-		res.Error = &rpcError{
-			Code:    errMethodNotFound,
-			Message: "codex: gopi does not handle " + m.Method,
-		}
+		res.Error = methodNotFound(m.Method)
 	}
 	// A failed write means that the process is gone. The reader sees
 	// the end of stdout next.
@@ -212,6 +238,72 @@ func (c *conn) approvalCall(m message) (ai.ToolCall, bool) {
 	})
 }
 
+// methodNotFound returns the error of a request that gopi does not
+// handle.
+func methodNotFound(method string) *rpcError {
+	return &rpcError{
+		Code:    errMethodNotFound,
+		Message: "codex: gopi does not handle " + method,
+	}
+}
+
+// mcpApprovalCall returns the MCP tool call that the elicitation m asks
+// about. isApproval is false if m is not the approval of an MCP tool
+// call. The request names only the server, so the call is the tool
+// item of the server that started and that no request named yet. If
+// more than one such item is open, the arguments and the quoted tool
+// name in the message of m pick it. known is false if no item matches,
+// or if the items that match are not the same call.
+func (c *conn) mcpApprovalCall(m message) (call ai.ToolCall, isApproval, known bool) {
+	var p elicitationParams
+	_ = json.Unmarshal(m.Params, &p)
+	if p.Meta.Kind != approvalKindMCPToolCall {
+		return ai.ToolCall{}, false, false
+	}
+	prefix := tool.MCPName(p.ServerName, "")
+
+	c.itemsMu.Lock()
+	defer c.itemsMu.Unlock()
+	var open []ai.ToolCall
+	for id, call := range c.items {
+		if !c.asked[id] && strings.HasPrefix(call.Name, prefix) {
+			open = append(open, call)
+		}
+	}
+	if len(open) > 1 && len(p.Meta.ToolParams) > 0 {
+		open = slices.DeleteFunc(open, func(call ai.ToolCall) bool {
+			return !jsonEqual(call.Input, p.Meta.ToolParams)
+		})
+	}
+	if len(open) > 1 {
+		open = slices.DeleteFunc(open, func(call ai.ToolCall) bool {
+			quoted := strconv.Quote(strings.TrimPrefix(call.Name, prefix))
+			return !strings.Contains(p.Message, quoted)
+		})
+	}
+	if len(open) == 0 {
+		return ai.ToolCall{}, true, false
+	}
+	first := open[0]
+	for _, call := range open[1:] {
+		same := call.Name == first.Name && jsonEqual(call.Input, first.Input)
+		if !same {
+			return ai.ToolCall{}, true, false
+		}
+	}
+	c.asked[first.ID] = true
+	return first, true, true
+}
+
+// jsonEqual reports whether a and b hold the same JSON value.
+func jsonEqual(a, b json.RawMessage) bool {
+	var va, vb any
+	if json.Unmarshal(a, &va) != nil || json.Unmarshal(b, &vb) != nil {
+		return false
+	}
+	return reflect.DeepEqual(va, vb)
+}
+
 // approvalReason returns the reason of the approval request m, or "".
 func approvalReason(m message) string {
 	var p approvalParams
@@ -220,17 +312,14 @@ func approvalReason(m message) string {
 }
 
 // decide sends the decision on call, as the response to the request
-// id, with reason in the request. The checks decide first, then the
-// approve function. If the function fails, or the decision changes the
-// input, the agent declines.
-func (c *conn) decide(id json.RawMessage, call ai.ToolCall, reason string) {
-	decision := decisionDecline
-	if c.allows(call, reason) {
-		decision = decisionAccept
-	}
+// id, with reason in the request. result gives the result of the
+// response for the decision. The checks decide first, then the approve
+// function. If the function fails, or the decision changes the input,
+// the agent declines.
+func (c *conn) decide(id json.RawMessage, call ai.ToolCall, reason string, result func(allowed bool) any) {
 	_ = c.write(response{
 		ID:     id,
-		Result: decisionResult(decision),
+		Result: result(c.allows(call, reason)),
 	})
 }
 
@@ -304,15 +393,32 @@ func (k *checks) run(ctx context.Context, approve agent.ApproveFunc, call ai.Too
 	return false, false
 }
 
-// The decisions of an approval response.
+// The decisions of an approval response, and the actions of an
+// elicitation response.
 const (
 	decisionDecline = "decline"
 	decisionAccept  = "accept"
 )
 
+// decision returns the decision of an approval response, or the action
+// of an elicitation response.
+func decision(allowed bool) string {
+	if allowed {
+		return decisionAccept
+	}
+	return decisionDecline
+}
+
 // decisionResult returns the result of an approval response.
-func decisionResult(decision string) map[string]string {
-	return map[string]string{"decision": decision}
+func decisionResult(allowed bool) any {
+	return map[string]string{"decision": decision(allowed)}
+}
+
+// elicitationResult returns the result of an elicitation response to
+// the approval of an MCP tool call. An accept with no content and no
+// persist key in _meta approves only this call.
+func elicitationResult(allowed bool) any {
+	return map[string]string{"action": decision(allowed)}
 }
 
 // write sends one line to the process.

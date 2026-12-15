@@ -98,8 +98,8 @@
 //
 // A config with a Deny rule or a BeforeTool hook runs the thread with
 // the policy "untrusted" in each Mode. In this policy, Codex 0.163 asks
-// about each command and each file change. The sandbox of the Mode
-// stays. At each approval request, the agent checks the call in this
+// about each command, each file change, and each MCP tool call. The
+// sandbox of the Mode stays. At each approval request, the agent checks the call in this
 // order:
 //
 //  1. If a Deny rule matches the call, the agent declines it.
@@ -132,8 +132,13 @@
 // Approve answers each approval request of the CLI. If Approve returns
 // an error, the agent declines the request. The call is the tool call
 // of the item that the request names, as the log has it: a bash call
-// for a command, and an apply_patch call with the changes for a file
-// change. A file change request has no changes. So if it comes before
+// for a command, an apply_patch call with the changes for a file
+// change, and an mcp__<server>__<tool> call for an MCP tool call.
+// Codex asks about an MCP tool call with an mcpServer/elicitation/request
+// of the kind mcp_tool_call. The request names only the server, so the
+// agent finds the open MCP tool item of the server. If it finds no such
+// item, or two different calls, it declines the request. An
+// elicitation of another kind gets a method-not-found error. A file change request has no changes. So if it comes before
 // its item, the agent declines it and does not call Approve. An Always
 // decision accepts only this action. The agent and the CLI keep no
 // rule for it. The caller keeps the rule of Always, as the host does.
