@@ -3,7 +3,9 @@ package agent_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -98,6 +100,42 @@ func TestCheckHooks(t *testing.T) {
 			}
 			require.EqualError(t, err, tt.errText)
 			assert.Equal(t, tt.unsupported, errors.Is(err, errors.ErrUnsupported))
+		})
+	}
+}
+
+func TestLimitError(t *testing.T) {
+	resetAt := time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name    string
+		err     *agent.LimitError
+		errText string
+	}{
+		{
+			name: "reset time",
+			err: &agent.LimitError{
+				ResetAt: resetAt,
+				Text:    "quota exceeded, resets at 18:00 UTC",
+			},
+			errText: "agent: usage limit: quota exceeded, resets at 18:00 UTC",
+		},
+		{
+			name: "no reset time",
+			err: &agent.LimitError{
+				Text: "quota exceeded",
+			},
+			errText: "agent: usage limit: quota exceeded",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := fmt.Errorf("agy: %w", tt.err)
+
+			assert.ErrorIs(t, err, agent.ErrUsageLimit)
+			var limit *agent.LimitError
+			require.ErrorAs(t, err, &limit)
+			assert.Equal(t, tt.err.ResetAt, limit.ResetAt)
+			assert.EqualError(t, tt.err, tt.errText)
 		})
 	}
 }

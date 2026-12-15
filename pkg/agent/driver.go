@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"slices"
+	"time"
 
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
@@ -295,6 +296,27 @@ var ErrNotLoggedIn = errors.New("agent: the CLI is not logged in")
 // the CLI. The log keeps its messages, and the CLI no longer reads
 // them.
 var ErrNoConversation = errors.New("agent: the CLI has no conversation to resume")
+
+// ErrUsageLimit is the error of a run whose CLI hit a usage limit of
+// its account, such as a quota of a free tier. A caller waits for the
+// reset, or picks another model. Use [errors.As] with a [*LimitError]
+// for the time of the reset.
+var ErrUsageLimit = errors.New("agent: usage limit")
+
+// LimitError is an [ErrUsageLimit] with the time of the reset. A driver
+// returns one when its CLI reports the limit.
+type LimitError struct {
+	// ResetAt is the time when the limit resets. It is zero if the CLI
+	// gives no time.
+	ResetAt time.Time
+	// Text is the message of the CLI.
+	Text string
+}
+
+func (e *LimitError) Error() string { return "agent: usage limit: " + e.Text }
+
+// Unwrap returns [ErrUsageLimit], so errors.Is matches a LimitError.
+func (e *LimitError) Unwrap() error { return ErrUsageLimit }
 
 // Runner is the part of an agent that a host uses. [Agent], the Claude
 // Code agent, and the Codex agent implement it. A runner shows an extra
