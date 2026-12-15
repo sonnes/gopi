@@ -21,7 +21,7 @@ A driver starts an agent of one kind for one session. The harness, the Claude Co
     +-- acp, agy ....... the ACP runner
     |
   Runner: Run, Log, State, Compact, Close
-    + Steerer ......... the harness and claude-code
+    + Steerer ......... the harness, claude-code, and agy
     + Waker ........... claude-code only
   Checker ............. claude-code, codex, and agy
   Loginer ............. claude-code, codex, and agy

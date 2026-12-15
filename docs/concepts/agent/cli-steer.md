@@ -10,7 +10,7 @@ read_when:
 
 # CLI Steer
 
-The Claude Code agent is a steerer: a steer reaches the CLI during a run, and the model reads it before its next call. The Codex agent is not a steerer.
+The Claude Code agent is a steerer: a steer reaches the CLI during a run, and the model reads it before its next call. The [agy agent](agy.md) is also a steerer, through the steer option of the [ACP driver](acp.md). The Codex agent is not a steerer.
 
 ```mermaid
 sequenceDiagram

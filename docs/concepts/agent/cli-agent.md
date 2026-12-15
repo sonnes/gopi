@@ -43,6 +43,7 @@ flowchart LR
 - The packages speak the protocols of the IDE extensions: `codex app-server`, the stream-json mode of `claude`, and ACP. These protocols interrupt a turn and carry the [requests of the CLI](cli-request.md).
 - A cancel interrupts the turn and waits for the end of the turn, so the next run starts from a known state. The agent kills the process only after a timeout.
 - A CLI that is not logged in fails the run with `agent.ErrNotLoggedIn`, so a caller can ask the user to log in. The errors are in `pkg/agent`, so one `errors.Is` check works for each driver.
+- A run that hits a usage limit of the account of the CLI fails with `agent.ErrUsageLimit`, so a caller can wait or pick another model. An `agent.LimitError` gives the time of the reset when the CLI reports one. The [agy agent](agy.md) reports the limit.
 - The tests replay the stdio of the CLI from a trace with `internal/stdiorr`, and `make record-cli` records a trace from the real CLI.
 
 ## Map
@@ -62,6 +63,7 @@ flowchart LR
 
 - [Loop](loop.md)
 - [ACP Driver](acp.md)
+- [Antigravity Driver](agy.md)
 - [Durability](durability.md)
 - [CLI Emitter](cli-emitter.md)
 - [CLI Steer](cli-steer.md)

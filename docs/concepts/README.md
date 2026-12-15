@@ -58,9 +58,10 @@ One page for each abstraction in gopi. A page holds the design rules of the abst
 | [CLI Agent](agent/cli-agent.md)     | How an agent CLI such as Codex, Claude Code, or agy runs as a gopi agent, with the same events, state, and log as the loop. |
 | [CLI Emitter](agent/cli-emitter.md) | How the output of an agent CLI becomes the events of a run stream, the entries of a log, and a state, in the event order of the loop. |
 | [CLI Steer](agent/cli-steer.md)     | How a steer reaches Claude Code during a run, where the log keeps it, and what happens to a steer that the run does not take. |
-| [CLI Request](agent/cli-request.md) | How a CLI agent answers the requests of its CLI, an approval or a hook call, with the approve function and the hooks of gopi. |
+| [CLI Request](agent/cli-request.md) | How a CLI agent answers the requests of its CLI, an approval, a question, or a hook call, with the approve function and the hooks of gopi. |
 | [Driver](agent/driver.md)           | How one interface starts the harness, Claude Code, Codex, or an ACP agent for a session, and what a driver does with a field or a hook point that its agent cannot honor. |
 | [ACP Driver](agent/acp.md)          | How a driver runs an agent of the Agent Client Protocol, such as Gemini CLI or the Antigravity CLI, as a CLI agent over stdio. |
+| [Antigravity Driver](agent/agy.md) | How the agy driver runs the Antigravity CLI through the ACP driver, and maps its sign-in, modes, tool calls, failed turns, and steers to gopi. |
 | [Subagent](agent/subagent.md)       | How a subagent of any driver becomes a child session, and how the run stream of the parent shows its start, its events, and its end. |
 | [Compaction](agent/compaction.md)   | How an agent replaces old messages in what the model reads, while the log keeps each original message. |
 
