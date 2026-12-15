@@ -2,7 +2,8 @@
 // `agy acp` and runs it with the [acp] driver, so the agent has the
 // events, the session resume, and the approvals of each ACP agent. The
 // package adds only what is specific to agy: the command, the sign-in
-// method, the mode ids, the names of the tools, a check, and a login.
+// method, the mode ids, the names and the results of the tools, the
+// check of a turn, a status check, and a login.
 //
 // A caller must obey the rules of the [acp] package. The session config
 // reads as the [acp] package says, with these differences:
@@ -24,6 +25,17 @@
 //   - A call_mcp_tool call gets the name mcp__<server>__<tool>, and its
 //     Arguments become its input. Until its input names the server and
 //     the tool, the call keeps the name call_mcp_tool and not bash.
+//   - agy reports a run_command call with each exit code as
+//     completed. The driver reads the exit_code of the raw output, and
+//     a code that is not 0 gives an error result, with the output of
+//     the command as its text.
+//   - agy sends an upstream error as one text block that starts with
+//     ⚠, and ends the turn with end_turn. Such a reply fails the run
+//     with the text of agy, and the log keeps the reply. A text with
+//     "Resets in", such as a quota error, gives an [agent.LimitError],
+//     so [agent.ErrUsageLimit] matches it, with the reset time. A reply
+//     of the model that is one text block and starts with ⚠ also fails
+//     the run. The driver reads no file of agy.
 //   - ask_question keeps its agy name. ACP v1 cannot send the answers
 //     of an approval back to the agent.
 //   - Skills lists each skill and built-in command of agy with the scope

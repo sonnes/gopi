@@ -95,6 +95,8 @@ func Driver(opts ...Option) agent.Driver {
 		acp.Env(o.env...),
 		acp.Modes(modes),
 		acp.ToolCall(toolCall),
+		acp.ToolResult(commandResult),
+		acp.TurnCheck(checkTurn),
 		acp.InputKeys(inputKeys),
 	)
 	return driver{

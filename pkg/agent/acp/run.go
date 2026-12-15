@@ -33,6 +33,11 @@ type turn struct {
 	sessionID string
 	model     string
 	toolCall  toolCallFunc
+	// toolResult gives the result of a finished call, or is nil.
+	toolResult toolResultFunc
+	// turnCheck checks the turn after the result of the prompt, or is
+	// nil.
+	turnCheck turnCheckFunc
 	// commands gets each list of the commands of the agent, or is nil.
 	commands func([]command)
 	// used is the last count of the tokens in the context of the
@@ -62,6 +67,10 @@ type turn struct {
 	// seen holds the ID of each call of the turn, so a tool_call that
 	// comes again does not start the call again.
 	seen map[string]bool
+	// acpNames holds the ACP name and kind of each call of the turn, by
+	// its ID, for the toolResult function. An update with the final
+	// status can leave them out.
+	acpNames map[string]toolCallFields
 	// open are the IDs of the calls that started and have no result,
 	// in the order of their start.
 	open []string
@@ -170,10 +179,25 @@ func (t *turn) finish(ctx context.Context, m message) (ai.Usage, error) {
 		reason = ai.StopReasonAborted
 		runErr = ctx.Err()
 	}
+	reply := t.reply()
 	if err := t.end(ctx, reason, nil); err != nil {
 		return ai.Usage{}, err
 	}
+	if runErr == nil && t.turnCheck != nil {
+		runErr = t.turnCheck(res.StopReason, reply)
+	}
 	return usage(res.Usage), runErr
+}
+
+// reply returns the content of the open message, or nil if no message
+// is open.
+func (t *turn) reply() []ai.Content {
+	t.endBlock()
+	p := t.emitter.Partial()
+	if p == nil {
+		return nil
+	}
+	return slices.Clone(p.Content)
 }
 
 // apply maps one notification of the agent. It ignores each other
@@ -246,6 +270,9 @@ func (t *turn) handle(ctx context.Context, u update) error {
 		}
 		return t.startTool(ctx, u)
 	case updateTool:
+		if t.seen[u.ToolCallID] {
+			t.acpNames[u.ToolCallID] = merge(t.acpNames[u.ToolCallID], u.toolCallFields)
+		}
 		if t.isPending(u.ToolCallID) {
 			t.amend(u)
 		}
@@ -302,8 +329,10 @@ func (t *turn) startTool(ctx context.Context, u update) error {
 		t.seen = make(map[string]bool)
 		t.index = make(map[string]int)
 		t.fields = make(map[string]toolCallFields)
+		t.acpNames = make(map[string]toolCallFields)
 	}
 	t.seen[u.ToolCallID] = true
+	t.acpNames[u.ToolCallID] = u.toolCallFields
 	t.index[u.ToolCallID] = t.blocks
 	t.fields[u.ToolCallID] = u.toolCallFields
 	t.endBlock()
@@ -376,11 +405,23 @@ func (t *turn) endTool(ctx context.Context, u update) error {
 	if err := t.flush(ctx); err != nil {
 		return err
 	}
-	result := ai.ToolResult{
+	return t.result(ctx, u.ToolCallID, t.finalResult(u))
+}
+
+// finalResult returns the result of the call of u, which has a final
+// status: the result of the toolResult function, or else the default
+// result.
+func (t *turn) finalResult(u update) ai.ToolResult {
+	if t.toolResult != nil {
+		names := t.acpNames[u.ToolCallID]
+		if r, ok := t.toolResult(names.Name, names.Kind, u.RawOutput); ok {
+			return r
+		}
+	}
+	return ai.ToolResult{
 		Content: toolResult(u),
 		IsError: u.Status == statusFailed,
 	}
-	return t.result(ctx, u.ToolCallID, result)
 }
 
 // endUnfinished gives the first open call the error result

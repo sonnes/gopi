@@ -3,18 +3,22 @@ package agy
 import (
 	"encoding/json"
 
+	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/tool"
 )
 
 // callMCPTool is the agy wrapper tool that invokes an MCP server tool.
 const callMCPTool = "call_mcp_tool"
 
+// runCommand is the agy tool that runs a shell command.
+const runCommand = "run_command"
+
 // toolNames maps each tool of agy that has a gopi tool to its gopi name.
 // ask_question is not mapped to [tool.AskUserQuestion], because ACP v1
 // session/request_permission cannot return modified Input with the
 // Picked answers.
 var toolNames = map[string]string{
-	"run_command":                tool.Bash,
+	runCommand:                   tool.Bash,
 	"view_file":                  tool.ReadFile,
 	"read_file":                  tool.ReadFile,
 	"write_to_file":              tool.WriteFile,
@@ -70,6 +74,34 @@ func toolCall(name, _ string, input json.RawMessage) (string, json.RawMessage) {
 		args = json.RawMessage(`{}`)
 	}
 	return tool.MCPName(call.ServerName, call.ToolName), args
+}
+
+// commandOutput is the RawOutput of a finished run_command call in agy
+// 1.5.31, such as {"output":"Command exited with code 3. ...",
+// "exit_code":3}.
+type commandOutput struct {
+	Output   string `json:"output"`
+	ExitCode *int   `json:"exit_code"`
+}
+
+// commandResult gives the result of a finished run_command call from
+// its raw output: the output as the text, and an error if the exit code
+// is not 0. agy reports a command with each exit code as completed. A
+// raw output with no exit_code, such as the text of a denied call,
+// keeps the default result of the [acp] driver. So does each other
+// tool.
+func commandResult(name, _ string, raw json.RawMessage) (ai.ToolResult, bool) {
+	if name != runCommand {
+		return ai.ToolResult{}, false
+	}
+	var out commandOutput
+	if err := json.Unmarshal(raw, &out); err != nil || out.ExitCode == nil {
+		return ai.ToolResult{}, false
+	}
+	return ai.ToolResult{
+		Content: []ai.Content{ai.Text{Text: out.Output}},
+		IsError: *out.ExitCode != 0,
+	}, true
 }
 
 // Tools returns a [tool.Named] tool for each gopi tool that a tool of

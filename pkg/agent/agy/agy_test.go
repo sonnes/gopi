@@ -107,6 +107,59 @@ func TestToolCall(t *testing.T) {
 	}
 }
 
+func TestCommandResult(t *testing.T) {
+	tests := []struct {
+		name   string
+		tool   string
+		raw    string
+		want   ai.ToolResult
+		wantOK bool
+	}{
+		{
+			name: "a nonzero exit code",
+			tool: "run_command",
+			raw:  `{"output":"Command exited with code 3.\n\nCommand output:\nhi\r\n","exit_code":3}`,
+			want: ai.ToolResult{
+				Content: []ai.Content{ai.Text{Text: "Command exited with code 3.\n\nCommand output:\nhi\r\n"}},
+				IsError: true,
+			},
+			wantOK: true,
+		},
+		{
+			name: "exit code 0",
+			tool: "run_command",
+			raw:  `{"output":"ok","exit_code":0}`,
+			want: ai.ToolResult{
+				Content: []ai.Content{ai.Text{Text: "ok"}},
+			},
+			wantOK: true,
+		},
+		{
+			name: "no exit code",
+			tool: "run_command",
+			raw:  `{"output":"Command exited with code 0."}`,
+		},
+		{
+			name: "a raw output that is text",
+			tool: "run_command",
+			raw:  `"Denied"`,
+		},
+		{
+			name: "another tool",
+			tool: "read_file",
+			raw:  `{"output":"x","exit_code":1}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := commandResult(tt.tool, "execute", json.RawMessage(tt.raw))
+
+			assert.Equal(t, tt.wantOK, ok)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestDriverAuthAtStart(t *testing.T) {
 	t.Setenv(apiKeyVar, "")
 	d := Driver()

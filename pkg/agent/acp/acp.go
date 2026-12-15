@@ -38,15 +38,24 @@ type Option func(*options)
 // its gopi name and input.
 type toolCallFunc func(name, kind string, input json.RawMessage) (string, json.RawMessage)
 
+// turnCheckFunc checks a turn from its stop reason and its reply.
+type turnCheckFunc func(stopReason string, reply []ai.Content) error
+
+// toolResultFunc gives the result of a finished tool call from its ACP
+// name, kind, and raw output, or false for the default result.
+type toolResultFunc func(name, kind string, raw json.RawMessage) (ai.ToolResult, bool)
+
 // options are the settings of a driver.
 type options struct {
-	command   []string
-	name      string
-	auth      func(env []string) string
-	env       []string
-	toolCall  toolCallFunc
-	modes     map[permission.Mode]string
-	inputKeys map[string]string
+	command    []string
+	name       string
+	auth       func(env []string) string
+	env        []string
+	toolCall   toolCallFunc
+	toolResult toolResultFunc
+	turnCheck  turnCheckFunc
+	modes      map[permission.Mode]string
+	inputKeys  map[string]string
 }
 
 // Name sets the name of the CLI: the result of CLI, the start of each
@@ -113,6 +122,26 @@ func ToolName(fn func(name, kind string) string) Option {
 // [ToolName] does. An empty or null input returned by fn becomes {}.
 func ToolCall(fn func(name, kind string, input json.RawMessage) (string, json.RawMessage)) Option {
 	return func(o *options) { o.toolCall = fn }
+}
+
+// ToolResult sets the function that gives the result of a finished
+// tool call from its ACP name, its ACP kind, and its raw output. An
+// agent can report a failed call as completed, and its raw output then
+// tells the failure. If fn returns false, the call keeps the default
+// result: the raw output, or the text of its content, with an error for
+// the status failed. Without it, each call gets the default result.
+func ToolResult(fn func(name, kind string, raw json.RawMessage) (ai.ToolResult, bool)) Option {
+	return func(o *options) { o.toolResult = fn }
+}
+
+// TurnCheck sets the function that checks a turn after session/prompt
+// returns, with the stop reason of the agent and the content of the
+// last reply. An agent can report a failed model call as a normal
+// reply. A non-nil error of fn fails the run, and the log keeps the
+// reply. A cancelled turn gets no check. Without it, each turn that
+// the agent ends succeeds.
+func TurnCheck(fn func(stopReason string, reply []ai.Content) error) Option {
+	return func(o *options) { o.turnCheck = fn }
 }
 
 // InputKeys maps an input key of the agent to the input key of gopi
@@ -463,12 +492,14 @@ func (r *runner) Compact(ctx context.Context, _ string) *agent.Stream {
 		}
 		r.mu.Lock()
 		t := &turn{
-			conn:      c,
-			emitter:   e,
-			sessionID: r.sessionID,
-			model:     r.model,
-			toolCall:  cfg.toolCall,
-			commands:  r.keepCommands,
+			conn:       c,
+			emitter:    e,
+			sessionID:  r.sessionID,
+			model:      r.model,
+			toolCall:   cfg.toolCall,
+			toolResult: cfg.toolResult,
+			turnCheck:  cfg.turnCheck,
+			commands:   r.keepCommands,
 		}
 		data := session.Compaction{
 			Strategy: r.opts.name,
@@ -605,12 +636,14 @@ func (r *runner) run(ctx context.Context, entries []session.Entry, push func(age
 
 	r.mu.Lock()
 	t := &turn{
-		conn:      c,
-		emitter:   e,
-		sessionID: r.sessionID,
-		model:     r.model,
-		toolCall:  cfg.toolCall,
-		commands:  r.keepCommands,
+		conn:       c,
+		emitter:    e,
+		sessionID:  r.sessionID,
+		model:      r.model,
+		toolCall:   cfg.toolCall,
+		toolResult: cfg.toolResult,
+		turnCheck:  cfg.turnCheck,
+		commands:   r.keepCommands,
 	}
 	fresh := r.fresh
 	r.fresh = false

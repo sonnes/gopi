@@ -97,7 +97,9 @@
 // message, so calls that overlap share one message. The message ends,
 // and each of its calls starts, at the next text, thinking, or result.
 // A tool_call_update with the status completed or failed ends the call,
-// with the raw output or the content as its result. While a call runs,
+// with the raw output or the content as its result. [ToolResult] can
+// give the result from the raw output instead, because an agent can
+// report a failed call as completed. While a call runs,
 // the text, the thinking, and each new call wait until the last open
 // call ends, so the log has each result before the next message. A
 // call with no result at the end of the turn gets an error result. An
@@ -107,7 +109,10 @@
 // tool_call with no ID is dropped. The
 // result of session/prompt gives the stop reason of the last message,
 // and the usage of the run in agent_end. A stored message has no usage.
-// The other updates send no event.
+// The other updates send no event. [TurnCheck] then checks the stop
+// reason and the last reply, because an agent can report a failed model
+// call as a normal reply. Its error fails the run, and the log keeps
+// the reply.
 //
 // A cancel of the run sends session/cancel. If the agent does not end
 // the turn in 5 seconds, the runner kills the process,

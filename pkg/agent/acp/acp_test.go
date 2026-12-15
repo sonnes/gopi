@@ -180,6 +180,50 @@ func TestRunText(t *testing.T) {
 	emittest.CheckState(t, r.Log(), r.State())
 }
 
+func TestRunTurnCheck(t *testing.T) {
+	tests := []struct {
+		name     string
+		checkErr error
+	}{
+		{
+			name:     "an error fails the run",
+			checkErr: errors.New("upstream failure"),
+		},
+		{
+			name: "nil keeps the run",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useTraces(t, "text.trace")
+			var (
+				gotStop  string
+				gotReply []ai.Content
+			)
+			check := TurnCheck(func(stopReason string, reply []ai.Content) error {
+				gotStop = stopReason
+				gotReply = reply
+				return tt.checkErr
+			})
+			r := startAgent(t, agent.Config{}, check)
+
+			_, err := run(t, r, "Hi.")
+
+			if tt.checkErr != nil {
+				require.ErrorIs(t, err, tt.checkErr)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, "end_turn", gotStop)
+			assert.Equal(t, []ai.Content{ai.Text{Text: "Hello."}}, gotReply)
+			msgs := messages(r)
+			require.Len(t, msgs, 1, "the log keeps the reply")
+			assert.Equal(t, []ai.Content{ai.Text{Text: "Hello."}}, msgs[0].Content)
+			emittest.CheckState(t, r.Log(), r.State())
+		})
+	}
+}
+
 func TestRunThinking(t *testing.T) {
 	useTraces(t, "thinking.trace")
 	r := startAgent(t, agent.Config{})
@@ -438,6 +482,61 @@ func TestRunTool(t *testing.T) {
 			assert.Equal(t, []ai.Content{ai.Text{Text: tt.wantText}}, msgs[1].Content)
 			assert.Equal(t, tt.wantError, msgs[1].IsError)
 			assert.Equal(t, ai.RoleAssistant, msgs[2].Role)
+			emittest.CheckState(t, r.Log(), r.State())
+		})
+	}
+}
+
+func TestRunToolResult(t *testing.T) {
+	tests := []struct {
+		name      string
+		result    ai.ToolResult
+		ok        bool
+		wantText  string
+		wantError bool
+	}{
+		{
+			name: "the function gives the result",
+			result: ai.ToolResult{
+				Content: []ai.Content{ai.Text{Text: "exit 1"}},
+				IsError: true,
+			},
+			ok:        true,
+			wantText:  "exit 1",
+			wantError: true,
+		},
+		{
+			name:     "false keeps the default result",
+			wantText: "a\nb",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useTraces(t, "tool.trace")
+			var (
+				gotName string
+				gotKind string
+				gotRaw  string
+			)
+			result := ToolResult(func(name, kind string, raw json.RawMessage) (ai.ToolResult, bool) {
+				gotName = name
+				gotKind = kind
+				gotRaw = string(raw)
+				return tt.result, tt.ok
+			})
+			r := startAgent(t, agent.Config{}, result)
+
+			_, err := run(t, r, "Hi.")
+
+			require.NoError(t, err)
+			assert.Equal(t, "run_command", gotName, "the name of the tool_call, which the final update leaves out")
+			assert.Equal(t, "execute", gotKind)
+			assert.JSONEq(t, `"a\nb"`, gotRaw)
+			msgs := messages(r)
+			require.Len(t, msgs, 3)
+			assert.Equal(t, ai.RoleToolResult, msgs[1].Role)
+			assert.Equal(t, []ai.Content{ai.Text{Text: tt.wantText}}, msgs[1].Content)
+			assert.Equal(t, tt.wantError, msgs[1].IsError)
 			emittest.CheckState(t, r.Log(), r.State())
 		})
 	}
