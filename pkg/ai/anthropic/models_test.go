@@ -30,7 +30,7 @@ func TestModels_Limits(t *testing.T) {
 			id:            "claude-sonnet-5-5",
 			maxTokens:     128_000,
 			contextWindow: 1_000_000,
-			pricing:       ai.Pricing{Input: 2, Output: 10, CacheRead: 0.2, CacheWrite: 2.5, CacheWriteLong: 4},
+			pricing:       ai.Pricing{Input: 2, Output: 10, CacheRead: 0.1, CacheWrite: 2.5, CacheWriteLong: 4},
 		},
 		{
 			model:         modelstest.Model("anthropic", "claude-haiku-4-5"),
