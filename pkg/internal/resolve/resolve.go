@@ -63,13 +63,8 @@ const (
 
 // SkillRulesPrompt is the text of [SkillRulesSection]. It holds only
 // the rules, because each runtime lists the skills itself.
-const SkillRulesPrompt = `The runtime lists each skill with one line.
-Before you reply, read the list of skills.
-If a skill matches the job, even in part, load the skill and obey it.
-Load the skill even for a job that you know how to do. The skill holds the method of this workspace for that job.
-Do not use a skill that is not in the list.
-If a skill that you used had a wrong step, or did not have a step, correct the skill before you end the run.
-After a hard job with many tries, offer to save the method as a skill.`
+const SkillRulesPrompt = `The runtime lists available skills with one-line descriptions.
+When a listed skill clearly matches the job, load and follow it for local conventions instead of guessing.`
 
 // Plan is what a driver runs: the config with the agent file applied.
 type Plan struct {
