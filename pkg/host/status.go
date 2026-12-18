@@ -74,6 +74,10 @@ type Session struct {
 	// [agent.EventBackground]. A session with an open task younger than
 	// the [HoldLimit] keeps its agent. It is empty while no agent runs.
 	Background []agent.Task `json:"background,omitempty"`
+	// Compacting is true while the agent runs a compaction, from its
+	// [agent.EventCompactionStart] to its [agent.EventCompaction]. A run
+	// start or end clears it.
+	Compacting bool `json:"compacting,omitempty"`
 	// StopReason is why the last run ended. It is set only while Status
 	// is [StatusIdle], and is empty before the first run.
 	StopReason StopReason `json:"stop_reason,omitempty"`

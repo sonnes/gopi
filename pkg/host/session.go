@@ -416,6 +416,18 @@ func (s *hosted) setTasks(e agent.EventBackground) {
 	s.updateLocked()
 }
 
+// setCompacting sets whether the agent of s runs a compaction, and
+// sends the session to the host stream if that changes it.
+func (s *hosted) setCompacting(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess.Compacting == on {
+		return
+	}
+	s.sess.Compacting = on
+	s.updateLocked()
+}
+
 // endTasksLocked drops the background tasks of s after the close of its
 // agent, which stopped them. An agent that sends no last
 // [agent.EventBackground] leaves none behind. The caller holds mu.

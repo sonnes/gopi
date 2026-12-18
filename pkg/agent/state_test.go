@@ -295,3 +295,45 @@ func TestNewStateHasTheLog(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, "kept", v)
 }
+
+func TestStateTracksCompactingAndStreamingID(t *testing.T) {
+	var st agent.State
+	partial := ai.Message{Role: ai.RoleAssistant, Content: []ai.Content{ai.Text{Text: "he"}}}
+
+	st.Apply(agent.EventAgentStart{})
+	st.Apply(agent.EventMessageStart{Message: ai.UserMessage("hi"), EntryID: "u1"})
+	assert.Empty(t, st.StreamingID(), "a user message does not stream")
+	st.Apply(agent.EventMessageStart{Message: partial, EntryID: "a1"})
+	assert.Equal(t, "a1", st.StreamingID())
+	assert.NotNil(t, st.Streaming())
+	st.Apply(agent.EventMessageUpdate{Message: partial, EntryID: "a1"})
+	assert.Equal(t, "a1", st.StreamingID())
+	st.Apply(agent.EventMessageEnd{Message: partial, EntryID: "a1"})
+	assert.Empty(t, st.StreamingID())
+	assert.Nil(t, st.Streaming())
+
+	st.Apply(agent.EventCompactionStart{})
+	assert.True(t, st.Compacting())
+	st.Apply(agent.EventCompaction{})
+	assert.False(t, st.Compacting())
+
+	st.Apply(agent.EventCompactionStart{})
+	st.Apply(agent.EventMessageStart{Message: partial, EntryID: "a2"})
+	data, err := json.Marshal(st)
+	require.NoError(t, err)
+	var back agent.State
+	require.NoError(t, json.Unmarshal(data, &back))
+	assert.True(t, back.Compacting())
+	assert.Equal(t, "a2", back.StreamingID())
+	assert.Equal(t, st.StreamingID(), st.Clip().StreamingID(), "a copy keeps both")
+	assert.True(t, st.Clip().Compacting())
+
+	st.Apply(agent.EventAgentEnd{})
+	assert.False(t, st.Compacting())
+	assert.Empty(t, st.StreamingID())
+	assert.Nil(t, st.Streaming())
+
+	st.Apply(agent.EventCompactionStart{})
+	st.Apply(agent.EventAgentStart{})
+	assert.False(t, st.Compacting(), "a new run clears it")
+}

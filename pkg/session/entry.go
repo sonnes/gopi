@@ -83,6 +83,13 @@ func Author(id string) Option {
 	return func(e *Entry) { e.Author = id }
 }
 
+// ID sets the ID of the entry. The log keeps a non-empty ID, so a caller
+// that knows the ID before the append, such as a client that shows the
+// message at once, shares it with the log.
+func ID(id string) Option {
+	return func(e *Entry) { e.ID = id }
+}
+
 // Ephemeral marks the entry as context that the store skips.
 func Ephemeral() Option {
 	return func(e *Entry) { e.Ephemeral = true }

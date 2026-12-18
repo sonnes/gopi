@@ -1,6 +1,7 @@
 package session_test
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -123,4 +124,13 @@ func TestCustomErrors(t *testing.T) {
 			assert.Error(t, err)
 		})
 	}
+}
+
+func TestIDOption(t *testing.T) {
+	e := session.Text("hi", session.ID("e1"))
+	assert.Equal(t, "e1", e.ID)
+
+	stored, err := session.New().Append(context.Background(), e)
+	require.NoError(t, err)
+	assert.Equal(t, "e1", stored[0].ID, "the log keeps a caller ID")
 }

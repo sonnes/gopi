@@ -185,6 +185,7 @@ func (s *hosted) beginRunLocked(compact bool, start func(context.Context, agent.
 	s.run = ctx
 	s.cancelRun = cancel
 	s.stopIdleLocked()
+	s.sess.Compacting = compact
 	s.sess.StopReason = ""
 	s.sess.Error = ""
 	s.updateLocked()
@@ -222,6 +223,10 @@ func (s *hosted) execute(ctx context.Context, compact bool, start func(context.C
 			out.end = e
 		case agent.EventBackground:
 			s.setTasks(e)
+		case agent.EventCompactionStart:
+			s.setCompacting(true)
+		case agent.EventCompaction:
+			s.setCompacting(false)
 		}
 		// The child exists before a reader of the parent sees its start.
 		s.host.relay(s.id, ev)
@@ -271,6 +276,7 @@ func (s *hosted) finish(ctx context.Context, out outcome, err error) {
 	// A call that waits ends with its run. Its approve function sees the
 	// end of the run in its context.
 	s.calls = nil
+	s.sess.Compacting = false
 	s.sess.StopReason = reason
 	s.sess.Error = msg
 	s.sess.Usage = out.end.Usage

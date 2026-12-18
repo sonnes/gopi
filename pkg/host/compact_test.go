@@ -60,3 +60,19 @@ func TestAutoCompactReachesEachDriverStart(t *testing.T) {
 
 	assert.Equal(t, 300_000, f.lastConfig(t).AutoCompact)
 }
+
+func TestCompactingSessionIsPublishedBeforeRunEnd(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t, host.Compaction(summaryCompactor{}))
+	f.create(t, host.Config{ID: "s1"})
+	_, events := f.watch(t)
+	f.send(t, "s1", "a")
+	runEnd(t, events)
+
+	require.NoError(t, f.h.Compact(ctx, "s1", ""))
+	on := next(t, events, func(e host.Event) bool { return e.Session.Compacting })
+	assert.Equal(t, host.StatusRunning, on.Session.Status)
+	off := next(t, events, func(e host.Event) bool { return !e.Session.Compacting })
+	assert.Equal(t, host.StatusRunning, off.Session.Status, "the flag clears before the run ends")
+	assert.False(t, runEnd(t, events).Compacting)
+}

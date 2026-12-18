@@ -56,6 +56,11 @@ type State struct {
 	turn    int
 	// streaming is the partial assistant message, or nil.
 	streaming *ai.Message
+	// streamingID is the entry ID of the partial message. It is empty
+	// when streaming is nil.
+	streamingID string
+	// compacting is true from compaction_start to compaction.
+	compacting bool
 	// pending are the tool calls that started and did not end. Apply
 	// replaces the slice and never changes it in place.
 	pending []ai.ToolCall
@@ -107,6 +112,8 @@ func NewState(l *session.Log) State {
 //     provider rejects it.
 //   - tool_execution_start adds a pending tool call. tool_execution_end
 //     removes it.
+//   - compaction_start sets compacting. compaction, agent_start, and
+//     agent_end clear it.
 //   - compaction adds the usage of the strategy and its edits.
 //   - agent_end ends the run, clears what is open, removes the
 //     ephemeral messages, and sets the usage and the error. Then the
@@ -120,15 +127,18 @@ func (s *State) Apply(e Event) {
 		s.byModel = nil
 		s.err = nil
 		s.streaming = nil
+		s.streamingID = ""
+		s.compacting = false
 		s.pending = nil
 	case EventTurnStart:
 		s.turn = e.Turn
 	case EventMessageStart:
-		s.stream(e.Message)
+		s.stream(e.Message, e.EntryID)
 	case EventMessageUpdate:
-		s.stream(e.Message)
+		s.stream(e.Message, e.EntryID)
 	case EventMessageEnd:
 		s.streaming = nil
+		s.streamingID = ""
 		s.usage = s.usage.Add(e.Message.Usage)
 		s.byModel = addUsage(s.byModel, e.Message.Model, e.Message.Usage)
 		empty := e.Message.Role == ai.RoleAssistant && len(e.Message.Content) == 0
@@ -140,7 +150,10 @@ func (s *State) Apply(e Event) {
 		}
 		s.messages = append(s.messages, e.Message)
 		s.ids = append(s.ids, e.EntryID)
+	case EventCompactionStart:
+		s.compacting = true
 	case EventCompaction:
+		s.compacting = false
 		s.usage = s.usage.Add(e.Compaction.Usage)
 		s.byModel = addUsage(s.byModel, e.Compaction.Model, e.Compaction.Usage)
 		if e.Error != "" || len(e.Compaction.Edits) == 0 {
@@ -164,6 +177,8 @@ func (s *State) Apply(e Event) {
 	case EventAgentEnd:
 		s.running = false
 		s.streaming = nil
+		s.streamingID = ""
+		s.compacting = false
 		s.pending = nil
 		s.dropEphemeral()
 		s.usage = e.Usage
@@ -200,10 +215,12 @@ func (s *State) dropEphemeral() {
 	s.ephemeral = nil
 }
 
-// stream sets the partial message to msg if msg is from the model.
-func (s *State) stream(msg ai.Message) {
+// stream sets the partial message to msg if msg is from the model. The
+// ID of the partial message follows it.
+func (s *State) stream(msg ai.Message, id string) {
 	if msg.Role == ai.RoleAssistant {
 		s.streaming = &msg
+		s.streamingID = id
 	}
 }
 
@@ -308,6 +325,25 @@ func (s State) Running() bool { return s.running }
 // sends no message now.
 func (s State) Streaming() *ai.Message { return s.streaming }
 
+// StreamingID returns the entry ID of [State.Streaming], or "" if the
+// model sends no message now.
+func (s State) StreamingID() string { return s.streamingID }
+
+// Compacting reports if a compaction is active: its start event came,
+// and its end event did not.
+func (s State) Compacting() bool { return s.compacting }
+
+// LastEntryID returns the entry ID of the last non-ephemeral message in
+// s that has one, or "" if none does.
+func (s State) LastEntryID() string {
+	for i := len(s.ids) - 1; i >= 0; i-- {
+		if s.ids[i] != "" && !slices.Contains(s.ephemeral, i) {
+			return s.ids[i]
+		}
+	}
+	return ""
+}
+
 // Pending returns the tool calls that started and did not end. A
 // caller must not change them.
 func (s State) Pending() []ai.ToolCall { return s.pending }
@@ -349,7 +385,11 @@ type stateJSON struct {
 	Turn        int           `json:"turn,omitempty"`
 	Streaming   *ai.Message   `json:"streaming,omitempty"`
 	Pending     []ai.ToolCall `json:"pending,omitempty"`
-	Usage       ai.Usage      `json:"usage,omitzero"`
+	// StreamingID is the entry ID of Streaming.
+	StreamingID string `json:"streaming_id,omitempty"`
+	// Compacting is true while a compaction runs.
+	Compacting bool     `json:"compacting,omitempty"`
+	Usage      ai.Usage `json:"usage,omitzero"`
 	// UsageByModel is Usage, split by the model ID of each call.
 	UsageByModel map[string]ai.Usage `json:"usage_by_model,omitempty"`
 	Error        string              `json:"error,omitempty"`
@@ -367,6 +407,8 @@ func (s State) MarshalJSON() ([]byte, error) {
 		Turn:         s.turn,
 		Streaming:    s.streaming,
 		Pending:      s.pending,
+		StreamingID:  s.streamingID,
+		Compacting:   s.compacting,
 		Usage:        s.usage,
 		UsageByModel: s.byModel,
 	}
@@ -392,6 +434,8 @@ func (s *State) UnmarshalJSON(data []byte) error {
 		turn:        w.Turn,
 		streaming:   w.Streaming,
 		pending:     w.Pending,
+		streamingID: w.StreamingID,
+		compacting:  w.Compacting,
 		usage:       w.Usage,
 		byModel:     w.UsageByModel,
 	}
