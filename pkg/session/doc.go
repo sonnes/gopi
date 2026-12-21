@@ -15,8 +15,9 @@
 //     or removes an entry. The model reads the entries in append order.
 //   - A session has one writer. Two logs on one session interleave
 //     their entries.
-//   - The log sets ID and CreatedAt on an entry. A caller sets Author and
-//     Ephemeral, with the options of [Text], [NewEntry], and [Custom].
+//   - The log sets ID and CreatedAt on an entry. A caller sets the
+//     [Actor], the [Tag], and Ephemeral, with the options of [Text],
+//     [NewEntry], and [Custom].
 //   - An ephemeral entry never reaches the store. The next run does not
 //     read it. Use it for context that is true only now.
 //   - The model never reads a value or a custom entry. They are for

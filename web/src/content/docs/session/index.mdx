@@ -50,9 +50,10 @@ A session has one writer. Two logs on one session interleave their entries, and 
 An entry holds one message, or the data of a custom entry. The log sets its ID and its time.
 
 ```go
-session.Text("hi", session.Author("user-42"))
+session.Text("hi", session.By(session.User("user-42", "Ada")))
 session.Text("The time is 9:14 AM.", session.Ephemeral())
-session.NewEntry(msg, session.Author("importer"))
+session.NewEntry(msg, session.By(session.SystemActor("importer")))
+session.Text(scope, session.WithTag("memory/user/user-42", hash))
 custom, err := session.Custom("compaction", summary)
 ```
 
@@ -70,7 +71,9 @@ custom, err := session.Custom("compaction", summary)
 
 To add entries, pass them to `Run`, `Steer`, or `FollowUp` of the [agent](../agent/index.mdx), or return them from an `AfterTurn` or `BeforeStop` [hook](../agent/hooks.mdx).
 
-The author is a user ID or an agent name. The `Name` option of an agent sets the author of each entry that the agent writes. For context that must stay, such as a skill, give the entry an author of its own. The store keeps it, and your UI can skip that author.
+The actor of an entry is who wrote it: a user, an agent, or a part of your system. `session.User`, `session.AgentActor`, and `session.SystemActor` make one, and `session.By` sets it. The `Actor` option of an agent sets the actor of each entry that the agent writes. For context that must stay, such as a skill, give the entry a system actor of its own. The store keeps it, and your UI can skip that actor.
+
+A tag names an item of context that the entry carries, with the hash of its content. `session.WithTag` sets it. The state of the agent records the last hash of each tag, so a hook adds the item again only when its content changed or a compaction removed it.
 
 A custom entry of the kind `gopi`, or of a kind that starts with `gopi.`, belongs to gopi.
 
@@ -157,7 +160,7 @@ The file of a session is `<dir>/<id>.jsonl`. The first line is the record. Each 
   note="the session ID is the file name"
   lines={[
     { tag: "record", text: '{"type":"session_init","id":"demo","created_at":"2026-09-23T09:14:00Z"}' },
-    { tag: "entry", text: '{"type":"message","id":"9f2c41d07a3be815","created_at":"2026-09-23T09:14:02.481516Z","author":"user-1","message":{...}}' },
+    { tag: "entry", text: '{"type":"message","id":"9f2c41d07a3be815","created_at":"2026-09-23T09:14:02.481516Z","actor":{"id":"user-1","kind":"user","name":"Ada"},"message":{...}}' },
     { tag: "value", text: '{"type":"value","op":"set","namespace":"app.title","key":"","value":"Trip to Lisbon"}' },
   ]}
   next="+ the next entry or value write"

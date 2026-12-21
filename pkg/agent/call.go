@@ -105,7 +105,7 @@ func (a *Agent) call(
 // then sends its message_end. If the store fails, the message_end
 // carries a message with no content, and the run fails.
 func (a *Agent) endMessage(ctx context.Context, em *emitter, id string, m ai.Message) error {
-	entry := session.NewEntry(m, session.Author(a.cfg.name))
+	entry := session.NewEntry(m, session.By(a.cfg.actor))
 	entry.ID = id
 	err := em.commit(ctx, entry, EventMessageEnd{Message: m})
 	if err != nil {

@@ -87,6 +87,10 @@ type Config struct {
 	// fails the start. The driver does not take the model of the file,
 	// because the caller picked the driver with Spec.
 	Agent string
+	// Actor is the actor of each entry that the agent writes: the
+	// assistant messages and the tool results. [Config.EntryActor] gives
+	// the default.
+	Actor session.Actor
 	// Skills names the skills to preload. Each driver adds the body of
 	// each skill to the prompt, after the prompt of the agent file. A
 	// name that the definitions do not have fails the start.
@@ -159,6 +163,21 @@ type Config struct {
 	// [Waker.Continue] runs that turn. The agent does not call Idle or
 	// Wake after its Close returns.
 	Wake func()
+}
+
+// EntryActor returns the actor of each entry that the agent writes.
+// It is Actor, if Actor is not zero. If Actor is zero and Agent is
+// set, it is [session.AgentActor] with Agent as the ID and the name, so
+// an agent file names the agent of its entries. If both are empty, it
+// is zero.
+func (c Config) EntryActor() session.Actor {
+	if c.Actor.ID != "" || c.Actor.Kind != "" {
+		return c.Actor
+	}
+	if c.Agent != "" {
+		return session.AgentActor(c.Agent, c.Agent)
+	}
+	return session.Actor{}
 }
 
 // Checker is a [Driver] that reports its [Status]: whether it can start

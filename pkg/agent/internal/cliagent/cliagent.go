@@ -58,6 +58,9 @@ type Core struct {
 	store session.Storer
 	state *State
 	stops clihook.StopErr
+	// actor is the actor of each assistant message and tool result
+	// that a run stores. [Open] sets it from [agent.Config.EntryActor].
+	actor session.Actor
 }
 
 // New returns the core of an agent over an unsaved log.
@@ -67,7 +70,8 @@ func New(name string) *Core {
 
 // Open returns the core of an agent of c over the session c.SessionID.
 // Without a Store in c, Open keeps the session in a
-// [session.MemoryStore].
+// [session.MemoryStore]. Each run writes its messages and its tool
+// results as [agent.Config.EntryActor] of c.
 func Open(ctx context.Context, name string, c agent.Config) (*Core, error) {
 	store := c.Store
 	if store == nil {
@@ -77,7 +81,9 @@ func Open(ctx context.Context, name string, c agent.Config) (*Core, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newCore(name, log, store), nil
+	core := newCore(name, log, store)
+	core.actor = c.EntryActor()
+	return core, nil
 }
 
 // Resolve returns the plan of an agent of the CLI name with the config
@@ -303,6 +309,7 @@ func (c *Core) Stops() *clihook.StopErr { return &c.stops }
 // the hook.
 func (c *Core) Start(push func(agent.Event)) (*Emitter, error) {
 	em := NewEmitter(c.log, c.state, push)
+	em.actor = c.actor
 	if err := em.Start(); err != nil {
 		return nil, fmt.Errorf("%s: %w", c.name, err)
 	}

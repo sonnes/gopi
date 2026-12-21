@@ -84,6 +84,7 @@ show(s.Turn(), s.Streaming(), s.Pending())
 
 - Each event encodes to JSON with a `type` field that names the event. `agent.UnmarshalEvent` decodes it.
 - A snapshot does not hold the queues or the loaded tools, because they change with no event.
+- `State.Seen` returns what the model read: the sections, the users, and the tagged items of the session, and the count of compactions. `Seen.Needs(key, hash)` reports if the model must read a tagged item again. A `message_end` carries the actor, the tag, and the time of its entry, so a viewer gets the same `Seen`.
 
 ## Related
 

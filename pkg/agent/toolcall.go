@@ -104,7 +104,7 @@ func (a *Agent) addResult(
 ) (ai.Message, error) {
 	msg := ai.ToolResultMessage(tc.ID, result.Content...)
 	msg.IsError = result.IsError
-	entry := session.NewEntry(msg, session.Author(a.cfg.name))
+	entry := session.NewEntry(msg, session.By(a.cfg.actor))
 	_, err := a.add(ctx, em, entry)
 	return msg, err
 }

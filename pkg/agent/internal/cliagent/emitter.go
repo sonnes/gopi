@@ -77,6 +77,10 @@ type Emitter struct {
 	// usage is the sum of the usage of each assistant message that the
 	// run ended, stored or not.
 	usage ai.Usage
+	// actor is the actor of each assistant message and tool result that
+	// the emitter stores. [Emitter.Input] stores its entries as they
+	// are.
+	actor session.Actor
 
 	// Ref is the [session.Entry.Ref] of each assistant message, tool
 	// result, and compaction that the emitter stores next, also the
@@ -219,7 +223,7 @@ func (e *Emitter) End(ctx context.Context, final ai.Message) error {
 	e.msg = nil
 	e.usage = e.usage.Add(final.Usage)
 
-	entry := session.NewEntry(final)
+	entry := session.NewEntry(final, session.By(e.actor))
 	entry.ID = e.msgID
 	entry.Ref = e.Ref
 	if err := e.commit(ctx, entry, agent.EventMessageEnd{Message: final}); err != nil {
@@ -355,7 +359,7 @@ func (e *Emitter) finish(ctx context.Context, usage ai.Usage, byModel map[string
 // result stores the tool result msg with its message events, and adds
 // it to the open turn.
 func (e *Emitter) result(ctx context.Context, msg ai.Message) error {
-	entry := session.NewEntry(msg)
+	entry := session.NewEntry(msg, session.By(e.actor))
 	entry.Ref = e.Ref
 	err := e.commit(ctx, entry,
 		agent.EventMessageStart{Message: msg},
@@ -413,7 +417,7 @@ func (e *Emitter) commit(ctx context.Context, en session.Entry, events ...agent.
 		return err
 	}
 	for _, ev := range events {
-		e.emit(withEntryID(ev, stored[0].ID))
+		e.emit(withEntry(ev, stored[0]))
 	}
 	return nil
 }
@@ -482,18 +486,22 @@ func Unread(f ai.File) ai.Text {
 	return ai.Text{Text: "[A file of type " + f.MediaType + " is not sent, because the CLI does not read it.]"}
 }
 
-// withEntryID returns ev with the entry ID id if ev is a message event.
-// Any other event comes back as it is.
-func withEntryID(ev agent.Event, id string) agent.Event {
+// withEntry returns ev with the ID of en if ev is a message event. A
+// message_end also gets the actor, the tag, and the time of en. Any
+// other event comes back as it is.
+func withEntry(ev agent.Event, en session.Entry) agent.Event {
 	switch m := ev.(type) {
 	case agent.EventMessageStart:
-		m.EntryID = id
+		m.EntryID = en.ID
 		return m
 	case agent.EventMessageUpdate:
-		m.EntryID = id
+		m.EntryID = en.ID
 		return m
 	case agent.EventMessageEnd:
-		m.EntryID = id
+		m.EntryID = en.ID
+		m.Actor = en.Actor
+		m.Tag = en.Tag
+		m.CreatedAt = en.CreatedAt
 		return m
 	}
 	return ev

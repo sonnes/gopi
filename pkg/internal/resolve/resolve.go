@@ -50,6 +50,7 @@ import (
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/permission"
+	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
 )
 
@@ -178,6 +179,8 @@ func Agent(ctx context.Context, cfg agent.Config, rt Runtime) (Plan, error) {
 //     sections of its file only. The AllowSkills of the parent removes
 //     a preload of a skill outside the limit.
 //   - No agents, so a subagent cannot start a subagent.
+//   - No Actor, so it writes as its file, as
+//     [agent.Config.EntryActor] says.
 func Subagent(p Plan, name string, rt SubagentRuntime) (Plan, error) {
 	set := p.Set
 	file, ok := set.Agent(name)
@@ -188,6 +191,7 @@ func Subagent(p Plan, name string, rt SubagentRuntime) (Plan, error) {
 
 	out := parent
 	out.Agent = name
+	out.Actor = session.Actor{}
 	if model, ok := file.OwnModel(); ok && rt.CanRun(model) {
 		out.Spec = model
 		out.Model = ai.Model{}

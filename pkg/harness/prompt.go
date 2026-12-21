@@ -27,12 +27,12 @@ type PromptBuilder func(ctx context.Context, asm *Assembly) ([]ai.Section, error
 // Seeder builds the first entries of a new session from an [Assembly].
 // The harness calls it only when the log has no entries, and
 // appends the entries before it returns the agent. A seeder sets the
-// author of its entries, so that a reader can find them and hide them.
+// actor of its entries, so that a reader can find them and hide them.
 type Seeder func(ctx context.Context, asm *Assembly) ([]session.Entry, error)
 
-// SeedAuthor is the author of the entry of [DefaultSeed]. A caller
-// that writes a seeder can use it too.
-const SeedAuthor = "harness"
+// SeedActorID is the ID of the [session.SystemActor] of the entry of
+// [DefaultSeed]. A caller that writes a seeder can use it too.
+const SeedActorID = "harness"
 
 // SystemSection is the name of the section that holds the text of
 // [System]. It is the first section of the prompt.
@@ -120,7 +120,7 @@ func DefaultSeed(_ context.Context, asm *Assembly) ([]session.Entry, error) {
 		runtime.GOARCH,
 		time.Now().Format(time.DateOnly),
 	)
-	return []session.Entry{session.Text(text, session.Author(SeedAuthor))}, nil
+	return []session.Entry{session.Text(text, session.By(session.SystemActor(SeedActorID)))}, nil
 }
 
 // NoSeed is the seeder that makes no entries. Give it to [Seed] to

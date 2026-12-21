@@ -80,6 +80,6 @@
 // The reasons are in docs/concepts/agent/loop.md,
 // docs/concepts/agent/durability.md,
 // docs/concepts/agent/run-stream.md, docs/concepts/agent/state.md,
-// docs/concepts/agent/tool-change.md, and
+// docs/concepts/agent/seen.md, docs/concepts/agent/tool-change.md, and
 // docs/concepts/agent/section.md.
 package agent

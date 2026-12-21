@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/session"
@@ -110,6 +111,13 @@ type EventMessageEnd struct {
 	// [EventMessageStart]. An edit of a compaction names it. It is
 	// empty if the message has no entry.
 	EntryID string
+	// Actor, Tag, and CreatedAt are the actor, the tag, and the time of
+	// the entry of the message. [State.Apply] reads them for
+	// [State.Seen], so a viewer gets the Seen of the agent. They are
+	// zero if the message has no entry.
+	Actor     session.Actor
+	Tag       session.Tag
+	CreatedAt time.Time
 }
 
 // EventCompactionStart marks the start of a compaction. The strategy can
@@ -229,6 +237,10 @@ type eventJSON struct {
 	Ephemeral bool `json:"ephemeral,omitempty"`
 	// message_start, message_update, and message_end
 	EntryID string `json:"entry_id,omitempty"`
+	// message_end
+	Actor     session.Actor `json:"actor,omitzero"`
+	Tag       session.Tag   `json:"tag,omitzero"`
+	CreatedAt time.Time     `json:"created_at,omitzero"`
 
 	// compaction, with error
 	Compaction *session.Compaction `json:"compaction,omitempty"`
@@ -293,6 +305,9 @@ func marshalEvent(e Event) ([]byte, error) {
 			Message:   &v.Message,
 			Ephemeral: v.Ephemeral,
 			EntryID:   v.EntryID,
+			Actor:     v.Actor,
+			Tag:       v.Tag,
+			CreatedAt: v.CreatedAt,
 		}
 	case EventCompactionStart:
 		w = eventJSON{Type: typeCompactionStart}
@@ -393,6 +408,9 @@ func UnmarshalEvent(data []byte) (Event, error) {
 			Message:   deref(w.Message),
 			Ephemeral: w.Ephemeral,
 			EntryID:   w.EntryID,
+			Actor:     w.Actor,
+			Tag:       w.Tag,
+			CreatedAt: w.CreatedAt,
 		}, nil
 	case typeCompactionStart:
 		return EventCompactionStart{}, nil

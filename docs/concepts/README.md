@@ -53,6 +53,7 @@ One page for each abstraction in gopi. A page holds the design rules of the abst
 | [Durability](agent/durability.md)   | How a run stores each message before its event, what a crash loses, and how an agent resumes a session. |
 | [Run Stream](agent/run-stream.md)   | How one run reports its events in order, and what a message_end promises about the log.       |
 | [State](agent/state.md)             | How an agent keeps what it knows in one value that only events change, so a viewer and a hook read the same state as the loop. |
+| [Seen](agent/seen.md)               | How the state records the sections, the people, and the tagged items that the model read, so a hook adds context only when the model needs it. |
 | [Section](agent/section.md)         | How a named part of the system prompt changes from a place in a conversation, and how the agent keeps the history in step with it. |
 | [Tool Change](agent/tool-change.md) | How an agent loads a deferred tool on demand, and how it adds and removes the tools that the model can call in a conversation. |
 | [CLI Agent](agent/cli-agent.md)     | How an agent CLI such as Codex, Claude Code, or agy runs as a gopi agent, with the same events, state, and log as the loop. |

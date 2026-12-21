@@ -38,8 +38,8 @@ type Agent struct {
 type config struct {
 	// store is the store of a [Durable] agent.
 	store session.Storer
-	// name is the Author of each entry that the agent writes.
-	name string
+	// actor is the actor of each entry that the agent writes.
+	actor session.Actor
 	// tools keeps the order of Toolset, then the search tool. The base
 	// of a new log declares the tools that are not deferred, in the
 	// same order.
@@ -70,12 +70,12 @@ func Store(s session.Storer) Option {
 	return func(a *Agent) { a.cfg.store = s }
 }
 
-// Name sets the Author of each entry that the agent writes: the
-// assistant messages and the tool results. Without Name, the Author is
-// empty. [ai.Message.Model] says which model ran. Name says which
+// Actor sets the actor of each entry that the agent writes: the
+// assistant messages and the tool results. Without Actor, the actor is
+// zero. [ai.Message.Model] says which model ran. Actor says which
 // agent.
-func Name(s string) Option {
-	return func(a *Agent) { a.cfg.name = s }
+func Actor(actor session.Actor) Option {
+	return func(a *Agent) { a.cfg.actor = actor }
 }
 
 // Toolset sets the tools of the agent. The base of a new log declares
@@ -353,7 +353,7 @@ func (em *emitter) commit(ctx context.Context, en session.Entry, events ...Event
 		return err
 	}
 	for _, e := range events {
-		em.apply(withEntryID(e, stored[0].ID))
+		em.apply(withEntry(e, stored[0]))
 	}
 	return nil
 }
@@ -381,18 +381,22 @@ func (a *Agent) start(push func(Event)) error {
 	return nil
 }
 
-// withEntryID returns ev with the entry ID id if ev is a message event.
-// Any other event comes back as it is.
-func withEntryID(ev Event, id string) Event {
+// withEntry returns ev with the ID of en if ev is a message event. A
+// message_end also gets the actor, the tag, and the time of en. Any
+// other event comes back as it is.
+func withEntry(ev Event, en session.Entry) Event {
 	switch m := ev.(type) {
 	case EventMessageStart:
-		m.EntryID = id
+		m.EntryID = en.ID
 		return m
 	case EventMessageUpdate:
-		m.EntryID = id
+		m.EntryID = en.ID
 		return m
 	case EventMessageEnd:
-		m.EntryID = id
+		m.EntryID = en.ID
+		m.Actor = en.Actor
+		m.Tag = en.Tag
+		m.CreatedAt = en.CreatedAt
 		return m
 	}
 	return ev

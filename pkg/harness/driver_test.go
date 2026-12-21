@@ -101,6 +101,54 @@ func TestStartRunsTheAgentFileOfTheConfig(t *testing.T) {
 	assert.NotContains(t, toolNames(a), "echo", "the file removes the tool")
 }
 
+func TestStartStampsTheActorOfTheConfig(t *testing.T) {
+	file := def.Agent{
+		Name:   "reviewer",
+		Prompt: "You review code.",
+	}
+	tests := []struct {
+		name  string
+		actor session.Actor
+		agent string
+		want  session.Actor
+	}{
+		{
+			name:  "the actor of the config",
+			actor: session.AgentActor("bot-1", "Bot"),
+			agent: "reviewer",
+			want:  session.AgentActor("bot-1", "Bot"),
+		},
+		{
+			name:  "the agent file names the actor",
+			agent: "reviewer",
+			want:  session.AgentActor("reviewer", "reviewer"),
+		},
+		{
+			name: "no actor",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &script{responses: []ai.Message{reply("done")}}
+			h := harness.New(base(p)...)
+
+			a := start(t, h, agent.Config{
+				SessionID: "s1",
+				Spec:      "fake/one",
+				Defs:      def.Set{Agents: []def.Agent{file}},
+				Agent:     tt.agent,
+				Actor:     tt.actor,
+			})
+			run(t, a, "hi")
+
+			entries := a.Log().Entries()
+			last := entries[len(entries)-1]
+			assert.Equal(t, ai.RoleAssistant, last.Message.Role)
+			assert.Equal(t, tt.want, last.Actor)
+		})
+	}
+}
+
 func TestADenyRuleOfTheAgentFileBlocksAMatchingCall(t *testing.T) {
 	type bashInput struct {
 		Command string `json:"command"`

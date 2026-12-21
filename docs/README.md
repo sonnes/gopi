@@ -59,6 +59,9 @@ Add a term when you name a new abstraction. Keep one name for one thing.
 | harness       | What assembles a coding agent from options, the config of a session, its definition sources, and a catalog, on each call | builder, factory, runtime |
 | assembly      | What one call of a harness resolved: the model, the agents files, the skills, the subagents, and the tools | build, config |
 | prompt builder | The function of a harness that builds the sections of the system prompt from an assembly, before each model call | prompt template, prompt function |
+| actor         | Who wrote an entry: a user, an agent, or a part of the system that adds context | author, sender, owner |
+| tag           | The key and the content hash of the item of context that an entry carries | label, marker, fingerprint |
+| seen          | What the model of a session read: the sections, the people, the tagged items, and the count of compactions. The state computes it from the log and the events | context map, memory index |
 | seed          | The first entries of a new session, which the seeders of a harness build once, such as the working directory and the date | preamble, initial context |
 | definition    | An agent or a skill that a person writes, and that a store reads for the harness | spec, manifest, config |
 | definition source | What gives a set of definitions: a folder of a store, an `fs.FS`, definitions in code, or layers of other sources | reader, loader, provider |

@@ -17,7 +17,8 @@ func TestText(t *testing.T) {
 
 	assert.Equal(t, ai.RoleUser, e.Message.Role)
 	assert.Equal(t, "hi", e.Message.Text())
-	assert.Empty(t, e.Author)
+	assert.Zero(t, e.Actor)
+	assert.Zero(t, e.Tag)
 	assert.False(t, e.Ephemeral)
 	assert.Empty(t, e.ID, "the log assigns the ID")
 }
@@ -26,13 +27,22 @@ func TestEntryOptions(t *testing.T) {
 	tests := []struct {
 		name      string
 		opts      []session.Option
-		author    string
+		actor     session.Actor
+		tag       session.Tag
 		ephemeral bool
 	}{
 		{
-			name:   "author",
-			opts:   []session.Option{session.Author("user-42")},
-			author: "user-42",
+			name:  "actor",
+			opts:  []session.Option{session.By(session.User("user-42", "Ravi"))},
+			actor: session.User("user-42", "Ravi"),
+		},
+		{
+			name: "tag",
+			opts: []session.Option{session.WithTag("memory/user", "h1")},
+			tag: session.Tag{
+				Key:  "memory/user",
+				Hash: "h1",
+			},
 		},
 		{
 			name:      "ephemeral",
@@ -41,15 +51,16 @@ func TestEntryOptions(t *testing.T) {
 		},
 		{
 			name:      "combined",
-			opts:      []session.Option{session.Author("harness"), session.Ephemeral()},
-			author:    "harness",
+			opts:      []session.Option{session.By(session.SystemActor("harness")), session.Ephemeral()},
+			actor:     session.SystemActor("harness"),
 			ephemeral: true,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := session.Text("x", tt.opts...)
-			assert.Equal(t, tt.author, e.Author)
+			assert.Equal(t, tt.actor, e.Actor)
+			assert.Equal(t, tt.tag, e.Tag)
 			assert.Equal(t, tt.ephemeral, e.Ephemeral)
 		})
 	}
@@ -57,25 +68,83 @@ func TestEntryOptions(t *testing.T) {
 
 func TestNewEntry(t *testing.T) {
 	m := ai.AssistantMessage(ai.Text{Text: "ok"})
-	e := session.NewEntry(m, session.Author("bot"))
+	e := session.NewEntry(m, session.By(session.AgentActor("bot", "Bot")))
 
 	assert.Equal(t, m, e.Message)
-	assert.Equal(t, "bot", e.Author)
+	assert.Equal(t, session.AgentActor("bot", "Bot"), e.Actor)
+}
+
+func TestActors(t *testing.T) {
+	tests := []struct {
+		name  string
+		actor session.Actor
+		want  session.Actor
+	}{
+		{
+			name:  "user",
+			actor: session.User("u1", "Ravi"),
+			want: session.Actor{
+				ID:   "u1",
+				Kind: session.ActorUser,
+				Name: "Ravi",
+			},
+		},
+		{
+			name:  "agent",
+			actor: session.AgentActor("reviewer", "Reviewer"),
+			want: session.Actor{
+				ID:   "reviewer",
+				Kind: session.ActorAgent,
+				Name: "Reviewer",
+			},
+		},
+		{
+			name:  "system",
+			actor: session.SystemActor("harness"),
+			want: session.Actor{
+				ID:   "harness",
+				Kind: session.ActorSystem,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.actor)
+		})
+	}
 }
 
 func TestEntryJSON(t *testing.T) {
-	e := session.Text("hi", session.Author("user-42"), session.Ephemeral())
+	actor := session.User("user-42", "Ravi")
+	actor.Meta = map[string]string{"team": "core"}
+	e := session.Text(
+		"hi",
+		session.By(actor),
+		session.WithTag("memory/user", "h1"),
+		session.Ephemeral(),
+	)
 	e.ID = "e1"
 
 	data, err := json.Marshal(e)
 	require.NoError(t, err)
+	assert.Contains(t, string(data), `"actor":{"id":"user-42","kind":"user","name":"Ravi","meta":{"team":"core"}}`)
+	assert.Contains(t, string(data), `"tag":{"key":"memory/user","hash":"h1"}`)
 
 	var got session.Entry
 	require.NoError(t, json.Unmarshal(data, &got))
 	assert.Equal(t, "e1", got.ID)
-	assert.Equal(t, "user-42", got.Author)
+	assert.Equal(t, actor, got.Actor)
+	assert.Equal(t, session.Tag{Key: "memory/user", Hash: "h1"}, got.Tag)
 	assert.True(t, got.Ephemeral)
 	assert.Equal(t, "hi", got.Message.Text())
+}
+
+func TestEntryJSONOmitsZeroActorAndTag(t *testing.T) {
+	data, err := json.Marshal(session.Text("hi"))
+	require.NoError(t, err)
+
+	assert.NotContains(t, string(data), `"actor"`)
+	assert.NotContains(t, string(data), `"tag"`)
 }
 
 func TestCustom(t *testing.T) {
@@ -83,12 +152,16 @@ func TestCustom(t *testing.T) {
 		Text string `json:"text"`
 	}
 
-	e, err := session.Custom("compaction", summary{Text: "short"}, session.Author("compactor"))
+	e, err := session.Custom(
+		"compaction",
+		summary{Text: "short"},
+		session.By(session.SystemActor("compactor")),
+	)
 	require.NoError(t, err)
 
 	assert.Equal(t, "compaction", e.Kind)
 	assert.JSONEq(t, `{"text":"short"}`, string(e.Data))
-	assert.Equal(t, "compactor", e.Author)
+	assert.Equal(t, session.SystemActor("compactor"), e.Actor)
 	assert.Zero(t, e.Message, "the model never reads a custom entry")
 
 	data, err := json.Marshal(e)

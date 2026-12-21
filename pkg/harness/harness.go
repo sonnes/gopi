@@ -200,8 +200,8 @@ func (h *Harness) unsaved(ctx context.Context, from planner, closeMCP func() err
 //     the process. If a server does not connect, Start fails.
 //     [agent.Agent.Close] closes the sessions, and a subagent shares
 //     the sessions of its parent.
-//   - Effort, Hooks, and Compaction go after the options of
-//     [AgentDefaults]. AutoCompact gives the strategy Summarize of the
+//   - The actor of [agent.Config.EntryActor], Effort, Hooks, and
+//     Compaction go after the options of [AgentDefaults]. AutoCompact gives the strategy Summarize of the
 //     package compact with that limit, unless c has a Compaction. A
 //     hook of Hooks that implements no point fails Start before an MCP
 //     server connects.

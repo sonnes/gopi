@@ -35,7 +35,7 @@ sequenceDiagram
 - `State.Messages` is the full history, and `State.View` is what the model reads after each compaction. A compaction event carries only the edits, so a viewer gets the same view.
 - An ephemeral message stays in the messages until `agent_end`, which removes it. Its `message_end` carries the mark, so a viewer removes it too, and after a run the messages are the messages of the log.
 - A copy of the state shares its messages with the agent, so a copy costs no allocation. The cost: a caller must not change a message of a copy, and Go cannot enforce it.
-- The state reads the tools and the sections from the system messages, so they need no event.
+- The state reads the tools and the sections from the system messages, so they need no event. [Seen](seen.md) keeps the sections in order, so a read does not fold the messages again.
 - An assistant message with no content, such as one that a failure ends before its first block, does not go into the messages, because a provider rejects it.
 - The JSON of the state leaves out the queues, the loaded tools, and the log, because no event changes them.
 - Every copy of the state points to the queues of the agent, so a hook steers with `State.Steer` and `State.FollowUp` and needs no reference to the agent. The cost: a state is a value with two methods that change the agent. A decoded state has no queues.

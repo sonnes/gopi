@@ -46,6 +46,10 @@ type State struct {
 	// the last compaction. The usage of an earlier message reports the
 	// size before the compaction.
 	compactedAt int
+	// seen is what the model read: the sections, the people, the
+	// tagged items, and the generation. Apply replaces its slices and
+	// maps and never changes them in place.
+	seen seen
 	// log is the log of the agent, without Append. A state that a
 	// viewer decoded has none.
 	log session.Writer
@@ -81,10 +85,10 @@ type State struct {
 
 // NewState returns the state of an agent over l with no run: the
 // messages of l with the ID of each entry, the edits of each
-// compaction, and l as [State.Log]. It has no queues, so [State.Steer]
-// does nothing. [New], [Durable], and each CLI agent build their state
-// with it, so a state that a run changes keeps the IDs that an edit
-// names.
+// compaction, the [Seen] of the entries of l, and l as [State.Log]. It
+// has no queues, so [State.Steer] does nothing. [New], [Durable], and
+// each CLI agent build their state with it, so a state that a run
+// changes keeps the IDs that an edit names.
 func NewState(l *session.Log) State {
 	h := l.History()
 	s := State{
@@ -98,6 +102,9 @@ func NewState(l *session.Log) State {
 		s.messages = append(s.messages, e.Message)
 		s.ids = append(s.ids, e.ID)
 	}
+	for _, e := range l.Entries() {
+		s.seen.entry(e)
+	}
 	return s
 }
 
@@ -109,12 +116,16 @@ func NewState(l *session.Log) State {
 //   - message_start and message_update set the partial message.
 //   - message_end clears it, adds its usage, and appends the message.
 //     An assistant message with no content is not appended, because a
-//     provider rejects it.
+//     provider rejects it. The message changes [State.Seen]: a system
+//     message sets the sections, and a message that is not ephemeral
+//     records its person and its tagged item.
 //   - tool_execution_start adds a pending tool call. tool_execution_end
 //     removes it.
 //   - compaction_start sets compacting. compaction, agent_start, and
 //     agent_end clear it.
-//   - compaction adds the usage of the strategy and its edits.
+//   - compaction adds the usage of the strategy and its edits. A
+//     compaction with edits starts the next generation of
+//     [State.Seen].
 //   - agent_end ends the run, clears what is open, removes the
 //     ephemeral messages, and sets the usage and the error. Then the
 //     messages are the messages of the log.
@@ -150,6 +161,7 @@ func (s *State) Apply(e Event) {
 		}
 		s.messages = append(s.messages, e.Message)
 		s.ids = append(s.ids, e.EntryID)
+		s.seen.message(e.Message, e.Actor, e.Tag, e.Ephemeral, e.CreatedAt)
 	case EventCompactionStart:
 		s.compacting = true
 	case EventCompaction:
@@ -161,6 +173,7 @@ func (s *State) Apply(e Event) {
 		}
 		s.edits = append(slices.Clip(s.edits), e.Compaction.Edits...)
 		s.compactedAt = len(s.messages)
+		s.seen.generation++
 	case EventToolExecutionStart:
 		call := ai.ToolCall{
 			ID:    e.ToolCallID,
@@ -199,10 +212,14 @@ func (s *State) dropEphemeral() {
 	kept := make([]ai.Message, 0, len(s.messages)-len(s.ephemeral))
 	ids := make([]string, 0, len(s.messages)-len(s.ephemeral))
 	compactedAt := s.compactedAt
+	droppedSystem := false
 	for i, m := range s.messages {
 		if slices.Contains(s.ephemeral, i) {
 			if i < s.compactedAt {
 				compactedAt--
+			}
+			if m.Role == ai.RoleSystem {
+				droppedSystem = true
 			}
 			continue
 		}
@@ -213,6 +230,11 @@ func (s *State) dropEphemeral() {
 	s.ids = ids
 	s.compactedAt = compactedAt
 	s.ephemeral = nil
+	// An ephemeral system message changed the sections, so they fold
+	// again from the messages that stay.
+	if droppedSystem {
+		s.seen.sections = sections.Current(s.messages)
+	}
 }
 
 // stream sets the partial message to msg if msg is from the model. The
@@ -234,6 +256,7 @@ func (s State) Clip() State {
 	s.edits = slices.Clip(s.edits)
 	s.ephemeral = slices.Clip(s.ephemeral)
 	s.pending = slices.Clip(s.pending)
+	s.seen.sections = slices.Clip(s.seen.sections)
 	return s
 }
 
@@ -311,8 +334,13 @@ func (s State) Log() session.Writer { return s.log }
 func (s State) Tools() []ai.ToolInfo { return transcript.CurrentTools(nil, s.messages) }
 
 // Sections returns the sections of the system prompt after
-// [State.Messages].
-func (s State) Sections() []ai.Section { return sections.Current(s.messages) }
+// [State.Messages], in order. A caller must not change them.
+func (s State) Sections() []ai.Section { return s.seen.sections }
+
+// Seen returns what the model of the session read: the sections, the
+// people, the tagged items, and the generation of the compactions. The
+// caller can change the maps.
+func (s State) Seen() Seen { return s.seen.public() }
 
 // Turn returns the turn of the run. The first turn is 1. It is 0
 // before the first model call of a run.
@@ -393,6 +421,11 @@ type stateJSON struct {
 	// UsageByModel is Usage, split by the model ID of each call.
 	UsageByModel map[string]ai.Usage `json:"usage_by_model,omitempty"`
 	Error        string              `json:"error,omitempty"`
+	// Generation, Users, and Items are the [Seen] of the state. The
+	// sections of Seen fold from Messages.
+	Generation int                  `json:"generation,omitempty"`
+	Users      map[string]SeenActor `json:"users,omitempty"`
+	Items      map[string]SeenItem  `json:"items,omitempty"`
 }
 
 // MarshalJSON encodes a snapshot of the state for a viewer.
@@ -411,6 +444,9 @@ func (s State) MarshalJSON() ([]byte, error) {
 		Compacting:   s.compacting,
 		Usage:        s.usage,
 		UsageByModel: s.byModel,
+		Generation:   s.seen.generation,
+		Users:        s.seen.users,
+		Items:        s.seen.items,
 	}
 	if s.err != nil {
 		w.Error = s.err.Error()
@@ -438,6 +474,12 @@ func (s *State) UnmarshalJSON(data []byte) error {
 		compacting:  w.Compacting,
 		usage:       w.Usage,
 		byModel:     w.UsageByModel,
+		seen: seen{
+			generation: w.Generation,
+			sections:   sections.Current(w.Messages),
+			users:      w.Users,
+			items:      w.Items,
+		},
 	}
 	// A snapshot with no IDs has no edits to apply, and each message
 	// still needs its place.

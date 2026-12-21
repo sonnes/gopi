@@ -12,10 +12,13 @@ import (
 // a compaction, so the setting never passes a small window.
 const autoCompactFraction = 0.8
 
-// configOptions returns the agent options of c: the effort, the cache
-// retention, the hooks, and the compaction.
+// configOptions returns the agent options of c: the actor, the effort,
+// the cache retention, the hooks, and the compaction.
 func configOptions(c agent.Config) []agent.Option {
 	var opts []agent.Option
+	if actor := c.EntryActor(); actor.Kind != "" {
+		opts = append(opts, agent.Actor(actor))
+	}
 	if c.Effort != "" {
 		opts = append(opts, agent.Thinking(c.Effort))
 	}

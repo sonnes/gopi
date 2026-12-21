@@ -17,6 +17,7 @@ import (
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/permission"
+	"github.com/sonnes/gopi/pkg/session"
 )
 
 // runtime is a [resolve.SubagentRuntime] that runs the models of
@@ -305,6 +306,18 @@ func TestASubagentPreloadsOnlyTheSkillsOfItsFile(t *testing.T) {
 		{Name: resolve.AgentSection, Text: "You lint."},
 		{Name: "skill:lint", Text: "## Skill: lint\n\nRun the linter."},
 	}, sectionsOf(t, child), "a subagent gets no sections of its parent")
+}
+
+func TestASubagentWritesAsItsAgentFile(t *testing.T) {
+	set := def.Set{Agents: []def.Agent{{Name: "sub"}}}
+	parent := agent.Config{Actor: session.AgentActor("main-1", "Main")}
+	p := planOf(t, parent, set, runtime{})
+
+	child, err := resolve.Subagent(p, "sub", runtime{})
+	require.NoError(t, err)
+
+	assert.Zero(t, child.Config.Actor, "a subagent does not write as its parent")
+	assert.Equal(t, session.AgentActor("sub", "sub"), child.Config.EntryActor())
 }
 
 func TestAllowSkillsLimitsTheSkills(t *testing.T) {

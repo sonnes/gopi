@@ -19,7 +19,7 @@ import (
 // reply with a Ref, and a person message with no Ref.
 func forkEntries() []session.Entry {
 	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
-	q := session.Text("Draft the post", session.Author("ravi"))
+	q := session.Text("Draft the post", session.By(session.User("ravi", "Ravi")))
 	q.ID, q.CreatedAt = "e1", at
 	a := session.NewEntry(reply("Here is a draft"))
 	a.ID, a.CreatedAt, a.Ref = "e2", at, "claude:src-sess/line-2"

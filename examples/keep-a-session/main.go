@@ -37,7 +37,7 @@ func main() {
 	// Durable creates the session on the first run and resumes it after.
 	a, err := agent.Durable(ctx, model, "demo",
 		agent.Store(store),
-		agent.Name("helper"),
+		agent.Actor(session.AgentActor("helper", "Helper")),
 		agent.System(func(context.Context) ([]ai.Section, error) {
 			return []ai.Section{{Name: "base", Text: "Answer in one sentence."}}, nil
 		}),
@@ -56,7 +56,7 @@ func main() {
 	clock := "The time is " + time.Now().Format(time.Kitchen) + "."
 
 	stream := a.Run(ctx,
-		session.Text(question, session.Author("user-1")),
+		session.Text(question, session.By(session.User("user-1", "Ada"))),
 		session.Text(clock, session.Ephemeral()),
 	)
 

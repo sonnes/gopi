@@ -72,7 +72,7 @@ a, err := agent.Durable(ctx, lm, "user-42", agent.Store(store), agent.Toolset(we
 | Option              | Sets                                                            | Default |
 | ------------------- | --------------------------------------------------------------- | ------- |
 | `Store(s)`          | The store of a `Durable` agent                                  | A memory store |
-| `Name(s)`           | The author of each assistant message and tool result            | Empty |
+| `Actor(a)`          | The actor of each assistant message and tool result             | None |
 | `Toolset(tools...)` | The tools of the agent, each with a unique name. A deferred tool waits for the [search](tool-changes.mdx) | None |
 | `System(fn)`        | The [sections](sections.mdx) of the prompt, built before each model call | The sections of the log |
 | `MaxTokens(n)`      | The maximum output tokens of every model call                   | The model decides |
@@ -82,7 +82,7 @@ a, err := agent.Durable(ctx, lm, "user-42", agent.Store(store), agent.Toolset(we
 
 ## Run
 
-`Run` takes [entries](../session/index.mdx#entries), so you can set the author of each input and mark the ephemeral inputs. It adds them to the log and returns a stream of [events](events.mdx). `Wait` returns the messages that the run produced, without the input.
+`Run` takes [entries](../session/index.mdx#entries), so you can set the actor of each input and mark the ephemeral inputs. It adds them to the log and returns a stream of [events](events.mdx). `Wait` returns the messages that the run produced, without the input.
 
 ```go
 stream := a.Run(ctx, session.Text("Is it warmer in Lisbon or in Oslo?"))

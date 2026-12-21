@@ -13,19 +13,23 @@ import (
 // custom entry. An Entry round-trips through JSON, so a store keeps it
 // without a schema.
 //
-// The log sets ID and CreatedAt on [Log.Append]. The caller sets Author
-// and Ephemeral. Author and Ephemeral live here and not on [ai.Message]
-// because a provider never reads them. They are facts about the
-// application and the store.
+// The log sets ID and CreatedAt on [Log.Append]. The caller sets Actor,
+// Tag, and Ephemeral. They live here and not on [ai.Message] because a
+// provider never reads them. They are facts about the application and
+// the store.
 type Entry struct {
 	// ID identifies the entry in its session.
 	ID string `json:"id"`
 	// CreatedAt is the time of the append.
 	CreatedAt time.Time `json:"created_at"`
 
-	// Author names who wrote the message: a user ID, an agent name, or
-	// an injector. Empty means unknown.
-	Author string `json:"author,omitempty"`
+	// Actor is who wrote the entry: a person, an agent, or a part of the
+	// system that adds context. The zero Actor means unknown.
+	Actor Actor `json:"actor,omitzero"`
+	// Tag names the item of context that the entry carries, with the
+	// hash of its content. The zero Tag means that the entry carries no
+	// tagged item.
+	Tag Tag `json:"tag,omitzero"`
 	// Ephemeral marks context that is true only now, such as a reminder
 	// built from live state. The model reads it in this run. The store
 	// skips it, so the next run does not read it.
@@ -78,9 +82,20 @@ func Custom(kind string, data any, opts ...Option) (Entry, error) {
 // options.
 type Option func(*Entry)
 
-// Author sets the author of the entry.
-func Author(id string) Option {
-	return func(e *Entry) { e.Author = id }
+// By sets the actor of the entry.
+func By(a Actor) Option {
+	return func(e *Entry) { e.Actor = a }
+}
+
+// WithTag sets the tag of the entry: the key of the item of context
+// that it carries, and the hash of the content of the item.
+func WithTag(key, hash string) Option {
+	return func(e *Entry) {
+		e.Tag = Tag{
+			Key:  key,
+			Hash: hash,
+		}
+	}
 }
 
 // ID sets the ID of the entry. The log keeps a non-empty ID, so a caller

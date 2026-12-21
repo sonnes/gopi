@@ -10,6 +10,7 @@ import (
 
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/ai"
+	"github.com/sonnes/gopi/pkg/session"
 )
 
 func TestEventJSON(t *testing.T) {
@@ -96,6 +97,20 @@ func TestEventJSON(t *testing.T) {
 				Ephemeral: true,
 			},
 			want: `{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"hi"}]},"ephemeral":true}`,
+		},
+		{
+			name: "message_end carries the actor, the tag, and the time of the entry",
+			event: agent.EventMessageEnd{
+				Message: msg,
+				EntryID: "e1",
+				Actor:   session.User("u1", "Ravi"),
+				Tag: session.Tag{
+					Key:  "memory/user/u1",
+					Hash: "h1",
+				},
+				CreatedAt: time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC),
+			},
+			want: `{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"hi"}]},"entry_id":"e1","actor":{"id":"u1","kind":"user","name":"Ravi"},"tag":{"key":"memory/user/u1","hash":"h1"},"created_at":"2026-12-21T09:00:00Z"}`,
 		},
 		{
 			name: "tool_execution_start carries the call",

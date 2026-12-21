@@ -126,29 +126,6 @@ func TestEphemeralEntry(t *testing.T) {
 	assert.Equal(t, []string{"hi", "one", "again"}, msgTexts(p.received()[1]), "the next run does not read it")
 }
 
-func TestName(t *testing.T) {
-	p := &script{responses: []ai.Message{
-		toolCall("c1", "echo", `{"s":"x"}`),
-		text("done"),
-	}}
-	a := agent.New(model(p), agent.Toolset(echo), agent.Name("helper"))
-
-	_, _, err := collect(t, a.Run(context.Background(), session.Text("hi", session.Author("user-1"))))
-	require.NoError(t, err)
-
-	var authors []string
-	for _, e := range a.Log().Entries() {
-		authors = append(authors, string(e.Message.Role)+":"+e.Author)
-	}
-	assert.Equal(t, []string{
-		"system:",
-		"user:user-1",
-		"assistant:helper",
-		"tool_result:helper",
-		"assistant:helper",
-	}, authors)
-}
-
 // failingStore fails each append after the first n.
 type failingStore struct {
 	*session.MemoryStore

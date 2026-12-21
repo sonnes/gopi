@@ -19,6 +19,7 @@ import (
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/internal/resolve"
+	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
 )
 
@@ -314,4 +315,46 @@ func TestSkillCacheExpires(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 1, calls)
 	})
+}
+
+// A CLI agent writes its messages and its tool results as the actor of
+// its config, and the input keeps the actor of the caller.
+func TestOpenStampsTheActorOfTheConfig(t *testing.T) {
+	ctx := t.Context()
+	core, err := cliagent.Open(ctx, "cli", agent.Config{
+		SessionID: "s1",
+		Agent:     "reviewer",
+	})
+	require.NoError(t, err)
+
+	var events []agent.Event
+	em, err := core.Start(func(ev agent.Event) { events = append(events, ev) })
+	require.NoError(t, err)
+	ravi := session.User("ravi", "Ravi")
+	require.NoError(t, em.Input(ctx, []session.Entry{session.Text("hi", session.By(ravi))}))
+	call := ai.ToolCall{
+		ID:    "c1",
+		Name:  "echo",
+		Input: []byte(`{}`),
+	}
+	require.NoError(t, em.End(ctx, ai.AssistantMessage(call)))
+	em.ToolStart(call)
+	_, err = em.Finish(ctx, ai.Usage{}, nil)
+	require.NoError(t, err)
+
+	reviewer := session.AgentActor("reviewer", "reviewer")
+	var actors []session.Actor
+	for _, e := range core.Log().Entries() {
+		actors = append(actors, e.Actor)
+	}
+	assert.Equal(t, []session.Actor{ravi, reviewer, reviewer}, actors)
+
+	var ends []session.Actor
+	for _, ev := range events {
+		if end, ok := ev.(agent.EventMessageEnd); ok {
+			ends = append(ends, end.Actor)
+		}
+	}
+	assert.Equal(t, actors, ends, "each message_end carries the actor of its entry")
+	assert.True(t, core.State().Seen().HasUser("ravi"))
 }

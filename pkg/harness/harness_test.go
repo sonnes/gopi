@@ -54,7 +54,7 @@ func TestNewSeedsTheLog(t *testing.T) {
 	entries := a.Log().Entries()
 	require.Len(t, entries, 1)
 	seed := entries[0]
-	assert.Equal(t, harness.SeedAuthor, seed.Author)
+	assert.Equal(t, session.SystemActor(harness.SeedActorID), seed.Actor)
 	assert.Contains(t, seed.Message.Text(), "Working directory: "+c.Dir)
 	assert.Contains(t, seed.Message.Text(), runtime.GOOS)
 }
@@ -81,7 +81,7 @@ func TestNewRunsTheSeedersInOrder(t *testing.T) {
 
 func TestNewPassesTheAgentDefaults(t *testing.T) {
 	p := &script{responses: []ai.Message{reply("hi")}}
-	h := harness.New(with(base(p), harness.AgentDefaults(agent.Name("base")))...)
+	h := harness.New(with(base(p), harness.AgentDefaults(agent.Actor(session.AgentActor("base", "Base"))))...)
 
 	a, err := h.New(context.Background(), config(t))
 	require.NoError(t, err)
@@ -89,7 +89,7 @@ func TestNewPassesTheAgentDefaults(t *testing.T) {
 
 	entries := a.Log().Entries()
 	require.Len(t, entries, 2)
-	assert.Equal(t, "base", entries[1].Author)
+	assert.Equal(t, session.AgentActor("base", "Base"), entries[1].Actor)
 }
 
 func TestTheEffortOfTheConfigWinsOverTheAgentDefaults(t *testing.T) {

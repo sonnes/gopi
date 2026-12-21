@@ -32,16 +32,17 @@ A log is the live handle on one session. It holds the record of the session, its
 - An ephemeral entry gets an ID and reaches the model in its run, but the store never sees it and the log does not keep it. It is context that is true only now.
 - A custom entry has a kind and JSON data, and no message. The log keeps it in its place among the messages, and `Messages` skips it. An application then stores a fact that it reads back in order, such as the summary of a compaction, and the model never reads it.
 - The log repairs a tool call with no result when it builds the messages. The call is the footprint of a crash, and a provider rejects it. The repair lives in the log because the fact is about the stored entries, not about the loop that reads them.
-- `Author`, `Ephemeral`, and `Kind` live on the entry and not on the message. A provider never reads them. They are facts about the application and the store, so they stay out of `pkg/ai`.
+- `Actor`, `Tag`, `Ephemeral`, and `Kind` live on the entry and not on the message. A provider never reads them. They are facts about the application and the store, so they stay out of `pkg/ai`.
 - `Writer` is a `Reader` that also sets values, and `Log.Writer` returns one with no `Append`. A hook of an agent gets that `Writer`, so every entry of a run still comes from the loop, which sends its events in order. The unexported methods of both interfaces keep the implementations in this package.
 - The application chooses the session ID and the log never makes one. An ID that the package made would live only inside one process, so the application could not store it or resume it.
 
 ## Map
 
-| Task                                             | File                   |
-| ------------------------------------------------ | ---------------------- |
-| Change what the model reads from the log         | `pkg/session/log.go`   |
-| Build an entry with an author, ephemeral, or custom | `pkg/session/entry.go` |
+| Task                                                      | File                   |
+| --------------------------------------------------------- | ---------------------- |
+| Change what the model reads from the log                  | `pkg/session/log.go`   |
+| Build an entry with an actor, a tag, ephemeral, or custom | `pkg/session/entry.go` |
+| Change the kinds of an actor, or the tag                  | `pkg/session/actor.go` |
 
 ## Related Concepts
 

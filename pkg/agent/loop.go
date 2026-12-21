@@ -186,7 +186,7 @@ func (a *Agent) interrupted() []session.Entry {
 	for _, tc := range msgs[last].ToolCalls() {
 		if !answered[tc.ID] {
 			result := session.Interrupted(tc.ID)
-			entries = append(entries, session.NewEntry(result, session.Author(a.cfg.name)))
+			entries = append(entries, session.NewEntry(result, session.By(a.cfg.actor)))
 		}
 	}
 	return entries
