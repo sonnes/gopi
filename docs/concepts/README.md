@@ -45,6 +45,12 @@ One page for each abstraction in gopi. A page holds the design rules of the abst
 | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | [Permission](permission/permission.md)  | How a permission mode and the allow, ask, and deny rules decide if a tool call runs, asks a person, or is denied. |
 
+## plugin
+
+| Concept                    | Description                                                                                   |
+| -------------------------- | --------------------------------------------------------------------------------------------- |
+| [Plugin](plugin/plugin.md) | How a stateless plugin adds sections, folders, rules, tools, and hooks to each session, and how the harness and a host apply them to each driver. |
+
 ## agent
 
 | Concept                             | Description                                                                                   |

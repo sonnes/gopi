@@ -2282,6 +2282,13 @@ func TestStartRejects(t *testing.T) {
 			wantText: "AfterTool",
 		},
 		{
+			name: "a hook at a host point, which only a host calls",
+			config: agent.Config{
+				Hooks: []agent.Hook{agent.AfterRun(func(context.Context, agent.State, agent.Run) error { return nil })},
+			},
+			wantText: "AfterRun",
+		},
+		{
 			name: "a BeforeTool hook with no mode and no id for the mode default",
 			config: agent.Config{
 				Hooks: []agent.Hook{beforeTool()},

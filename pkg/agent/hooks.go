@@ -12,10 +12,13 @@ import (
 // Hook changes the loop at the points that it implements. Each point
 // is its own interface: [BeforeCallHook], [AfterCallHook],
 // [BeforeToolHook], [AfterToolHook], [AfterTurnHook], and
-// [BeforeStopHook]. [BeforeTool] and the other constructors of one
-// point return a hook from a function. A hook at more than one point
-// embeds [BaseHook] and implements the points that it needs. Each point
-// gets a copy of the [State] and returns the value that the loop uses.
+// [BeforeStopHook]. The host points [BeforeInputHook] and
+// [AfterRunHook] run around a run, not in it. [BeforeTool] and the
+// other constructors of one point return a hook from a function. A
+// hook at more than one point embeds [BaseHook] and implements the
+// points that it needs. A hook is at host points or at points of the
+// loop, never both. Each point gets a copy of the [State] and returns
+// the value that the loop uses.
 //
 // A point is an interface, so the code that runs a hook can see the
 // points that the hook uses. A driver of an agent that cannot call a

@@ -147,6 +147,12 @@ The same hooks run on Claude Code. Give them in the `Hooks` field of the config.
 
 A hook at a point that the CLI does not have fails the start of the driver, `Durable`, and each run of an agent of `New`. The Hooks section of the [claude package docs](https://pkg.go.dev/github.com/sonnes/gopi/pkg/agent/claude#hdr-Hooks) gives the other rules. The Codex agent runs a `BeforeTool` hook before each command and each file change, and ignores a hook at another point. An ACP agent, such as `agy`, runs a `BeforeTool` hook only for a call that asks for approval, and rejects a hook at another point.
 
+## Host Points
+
+Two more points run around a whole run, not inside a turn. `agent.BeforeInput` runs before the input of a run reaches the log, and adds entries before it. `agent.AfterRun` runs after the run ends, and its error goes to the log as an entry. Both get the state of the session, so a hook can add a note only for a person who has not seen it.
+
+The loop and the host call these points. A CLI agent cannot, so it rejects them. A hook is at host points or at loop points, never both. A [plugin](../../../../../docs/concepts/plugin/plugin.md) gives host hooks to each driver through the host.
+
 ## Related
 
 - [Agents](index.mdx) run the loop.

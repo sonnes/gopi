@@ -449,6 +449,14 @@ func TestDriverRejects(t *testing.T) {
 			errText:     "codex: Deny or a BeforeTool hook in the mode bypassPermissions with the limit Fence or BlockWritesOutside: Codex runs an accepted command outside its sandbox: unsupported operation",
 		},
 		{
+			name: "a hook at a host point, which only a host calls",
+			config: agent.Config{
+				Hooks: []agent.Hook{agent.AfterRun(func(context.Context, agent.State, agent.Run) error { return nil })},
+			},
+			unsupported: true,
+			errText:     "codex: hook 1 (agent.afterRun) uses AfterRun: unsupported operation",
+		},
+		{
 			name:    "a Deny rule that does not parse",
 			config:  agent.Config{Deny: []string{"Bash(rm *"}},
 			errText: `codex: permission: rule "Bash(rm *": the content has no closing parenthesis`,

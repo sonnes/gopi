@@ -116,6 +116,9 @@ func agentOrigin(ctx context.Context, h *Harness, dir string, rt planRuntime) (o
 // the MCP sessions of a, and gets the agents files of a.
 func (a *Assembly) startSubagent(ctx context.Context, plan resolve.Plan, id string) (*agent.Agent, error) {
 	plan.Config.SessionID = id
+	// A host point runs around the input of a person. The input of a
+	// subagent is the prompt of its parent, so it gets no host hook.
+	plan.Config.Hooks = agent.LoopHooks(plan.Config.Hooks)
 	call, err := a.h.call(plan.Config)
 	if err != nil {
 		return nil, err

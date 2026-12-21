@@ -12,6 +12,7 @@ import (
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/ai"
 	"github.com/sonnes/gopi/pkg/permission"
+	"github.com/sonnes/gopi/pkg/plugin"
 	"github.com/sonnes/gopi/pkg/session"
 )
 
@@ -60,10 +61,15 @@ type hosted struct {
 	// calls has the tool calls that wait for [Host.Confirm], the oldest
 	// first.
 	calls []*call
-	// rules are the rules of the config of the agent, and dir is its
-	// working directory. The start of the agent sets them.
+	// rules are the rules of the config of the agent and of its
+	// plugins, and dir is its working directory. The start of the agent
+	// sets them.
 	rules permission.Rules
 	dir   string
+	// hostHooks are the hooks at a host point of the plugins. The start
+	// of the agent sets them, before the driver starts, so a start that
+	// fails still runs AfterRun.
+	hostHooks []agent.Hook
 	// allowed has the input of each call that a person allowed in the
 	// active run, by call ID.
 	allowed map[string]json.RawMessage
@@ -221,21 +227,42 @@ func (s *hosted) newRunner(ctx context.Context) (agent.Runner, agent.State, erro
 	if err != nil {
 		return nil, agent.State{}, fmt.Errorf("host: session %s: %w", s.id, err)
 	}
+	parts, err := s.bindPlugins(ctx, snap, config, c)
+	if err != nil {
+		return nil, agent.State{}, err
+	}
+	rules := permission.Merge(config.rules(), permission.Rules{
+		Allow: parts.Allow,
+		Deny:  parts.Deny,
+	})
 
 	s.mu.Lock()
-	s.rules = config.rules()
+	s.rules = rules
 	s.dir = config.Dir
+	s.hostHooks = agent.HostHooks(parts.Hooks)
 	s.mu.Unlock()
-	if h.needsRulesHook(config) {
+	if h.needsRulesHook(config) || len(parts.Deny) > 0 {
 		c.Hooks = []agent.Hook{rulesHook(s)}
 	}
+	// The host calls the host points itself, so no driver gets one. A
+	// driver of a CLI then runs as it does with no plugin.
+	c.Hooks = append(c.Hooks, agent.LoopHooks(parts.Hooks)...)
+	c.AddDirs = append(slices.Clip(c.AddDirs), parts.Dirs...)
+	c.Deny = append(slices.Clip(c.Deny), parts.Deny...)
+	c.Tools = append(slices.Clip(c.Tools), parts.Tools...)
+	if c.ToolNames != nil {
+		for _, t := range parts.Tools {
+			c.ToolNames = append(slices.Clip(c.ToolNames), t.Info().Name)
+		}
+	}
+	c.NoNativeMemory = c.NoNativeMemory || parts.NoNativeMemory
 
 	// The driver gets the snapshot, so it does not read the log a second
 	// time. The host checks the Allow rules and the Ask rules, so the
 	// driver gets only the Deny rules, to remove a tool.
 	c.SessionID = s.id
 	c.Store = session.Preloaded(h.store, s.id, snap)
-	c.Sections = h.sectionsOf(s.id)
+	c.Sections = plugin.JoinSections(h.sectionsOf(s.id), parts.Sections)
 	c.Approve = s.approve
 	c.Idle = s.idle
 	c.Wake = s.woke
@@ -249,6 +276,31 @@ func (s *hosted) newRunner(ctx context.Context) (agent.Runner, agent.State, erro
 		return nil, agent.State{}, errors.Join(err, runner.Close())
 	}
 	return runner, state, nil
+}
+
+// bindPlugins binds the plugins of the host to s, with the state of
+// the log of snap and the config c of the agent. A host with no plugins
+// binds none, and reads no state.
+func (s *hosted) bindPlugins(ctx context.Context, snap session.Snapshot, config Config, c agent.Config) (plugin.Parts, error) {
+	h := s.host
+	if len(h.plugins) == 0 {
+		return plugin.Parts{}, nil
+	}
+	log, err := session.Open(ctx, session.Preloaded(h.store, s.id, snap), s.id)
+	if err != nil {
+		return plugin.Parts{}, fmt.Errorf("host: session %s: %w", s.id, err)
+	}
+	ps := plugin.Session{
+		ID:    s.id,
+		Dir:   config.Dir,
+		Agent: c.EntryActor(),
+		State: agent.NewState(log),
+	}
+	parts, err := plugin.Bind(ctx, ps, h.plugins...)
+	if err != nil {
+		return plugin.Parts{}, fmt.Errorf("host: session %s: %w", s.id, err)
+	}
+	return parts, nil
 }
 
 // sectionsOf returns the function that gives the sections of

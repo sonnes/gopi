@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/sonnes/gopi/internal/transcript"
 	"github.com/sonnes/gopi/pkg/ai"
@@ -50,7 +51,9 @@ func (a *Agent) run(
 	input []session.Entry,
 	em *emitter,
 ) (produced []ai.Message, err error) {
+	actor := InputActor(input)
 	defer func() {
+		a.afterRun(ctx, em, actor, err)
 		st := a.State()
 		end := EventAgentEnd{Usage: st.Usage(), UsageByModel: st.UsageByModel()}
 		if err != nil {
@@ -59,6 +62,10 @@ func (a *Agent) run(
 		em.emit(end)
 	}()
 
+	input, err = a.beforeInput(ctx, actor, input)
+	if err != nil {
+		return nil, err
+	}
 	next := a.queues.drain(&a.queues.steer)
 	for turn := 1; ; turn++ {
 		out, calledTools, err := a.turn(ctx, turn, input, next, em)
@@ -82,6 +89,49 @@ func (a *Agent) run(
 		if stop {
 			return produced, nil
 		}
+	}
+}
+
+// beforeInput runs the BeforeInput hooks of the agent on input, and
+// returns the entries of the hooks, then input. A run with no message
+// in its input, such as a run of a wake, calls no hook. actor is the
+// actor of the input. A host strips these hooks and calls them itself,
+// so this runs only for an agent with no host.
+func (a *Agent) beforeInput(ctx context.Context, actor session.Actor, input []session.Entry) ([]session.Entry, error) {
+	hooks := HostHooks(a.cfg.hooks)
+	hasMessage := slices.ContainsFunc(input, func(e session.Entry) bool { return e.Kind == "" })
+	if len(hooks) == 0 || !hasMessage {
+		return input, nil
+	}
+	in := Input{
+		Actor:   actor,
+		Entries: input,
+	}
+	added, err := RunBeforeInput(ctx, hooks, a.State(), in)
+	if err != nil {
+		return nil, err
+	}
+	return append(added, input...), nil
+}
+
+// afterRun runs the AfterRun hooks of the agent with the error of the
+// run, before agent_end, so the next run starts after them. The log
+// keeps an entry of kind [KindHookError] for each error of a hook. The
+// hooks get a context that is not canceled, so they run after an
+// interrupt too.
+func (a *Agent) afterRun(ctx context.Context, em *emitter, actor session.Actor, err error) {
+	hooks := HostHooks(a.cfg.hooks)
+	if len(hooks) == 0 {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	r := Run{
+		Actor: actor,
+		Err:   err,
+	}
+	hookErr := RunAfterRun(ctx, hooks, a.State(), r)
+	for _, e := range HookErrorEntries(PointAfterRun, hookErr) {
+		_ = em.commit(ctx, e)
 	}
 }
 

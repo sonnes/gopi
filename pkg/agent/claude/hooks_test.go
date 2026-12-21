@@ -323,6 +323,16 @@ func TestHookErrorFailsTheRun(t *testing.T) {
 	assert.EqualError(t, err, "claude: the hook at Stop: the check failed")
 }
 
+func TestHookAtAHostPointFails(t *testing.T) {
+	claude.Replay(t, nil)
+	after := agent.AfterRun(func(context.Context, agent.State, agent.Run) error { return nil })
+	a := claude.New(agent.Config{Dir: t.TempDir(), Hooks: []agent.Hook{after}})
+	defer closeAgent(t, a)
+
+	_, _, err := run(context.Background(), a, "Say hello")
+	assert.ErrorIs(t, err, errors.ErrUnsupported, "only a host calls a host point")
+}
+
 func TestHookAtAModelCallFails(t *testing.T) {
 	claude.Replay(t, nil)
 	a := claude.New(agent.Config{Dir: t.TempDir(), Hooks: []agent.Hook{callHook{}}})

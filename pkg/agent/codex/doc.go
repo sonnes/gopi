@@ -69,9 +69,11 @@
 //     sandbox, as Dir is. The read-only sandbox stays read-only, and
 //     the full access sandbox has no limits.
 //   - The agent ignores Compaction, Idle, Wake, Tools, and ToolNames,
-//     and each hook point other than BeforeTool. Codex has no hook
-//     callback over its protocol and no list of tools. The CLI runs only
-//     its own tools, and the model sees each tool of the CLI and of MCP.
+//     and each point of the loop other than BeforeTool. Codex has no
+//     hook callback over its protocol and no list of tools. The CLI runs
+//     only its own tools, and the model sees each tool of the CLI and of
+//     MCP. A hook at a host point fails the start, because only a host
+//     calls it.
 //   - A Deny rule and a BeforeTool hook check each approval request,
 //     before Approve. See "Rules and Hooks" below.
 //

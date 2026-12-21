@@ -201,6 +201,9 @@ func newConfig(c agent.Config, opts []Option) (config, error) {
 	if err := (permission.Rules{Deny: c.Deny}).Validate(); err != nil {
 		return config{}, fmt.Errorf("codex: %w", err)
 	}
+	if err := checkHostHooks(c.Hooks); err != nil {
+		return config{}, err
+	}
 	cfg.policy, cfg.sandbox = permissions(c)
 	if !guarded(c) {
 		return cfg, nil
@@ -682,4 +685,26 @@ func effort(level ai.ThinkingLevel) string {
 		}
 	}
 	return ""
+}
+
+// checkHostHooks returns an error that wraps [errors.ErrUnsupported]
+// for the first hook at a host point. Only a host calls a host point,
+// so the agent refuses such a hook, and does not ignore it as it
+// ignores a point of the loop that Codex does not call.
+func checkHostHooks(hooks []agent.Hook) error {
+	for i, h := range hooks {
+		for _, p := range agent.Points(h) {
+			if !slices.Contains(agent.HostPoints, p) {
+				continue
+			}
+			return fmt.Errorf(
+				"codex: hook %d (%T) uses %s: %w",
+				i+1,
+				h,
+				p,
+				errors.ErrUnsupported,
+			)
+		}
+	}
+	return nil
 }

@@ -21,9 +21,10 @@ var ErrNoRun = errors.New("host: no run is active")
 // Message is the input of one message to a session.
 type Message []session.Entry
 
-// Text returns a message with one user text entry.
-func Text(s string) Message {
-	return Message{session.Text(s)}
+// Text returns a message with one user text entry with opts, such as
+// [session.By] for the person of the message.
+func Text(s string, opts ...session.Option) Message {
+	return Message{session.Text(s, opts...)}
 }
 
 // Send gives m to the session id, and returns when the session takes m.
@@ -40,6 +41,13 @@ func Text(s string) Message {
 // driver resumes the log. If m is empty, Send returns [ErrInvalid]. If
 // the host does not know the session, Send returns [ErrNotFound]. If the
 // host closed, Send returns [ErrClosed].
+//
+// Send calls each BeforeInput hook of the plugins with the state of the
+// agent and the person of m: the actor of its first entry that is not
+// ephemeral and has a user actor, as [agent.InputActor] gives. It puts
+// the entries of the hooks before m. If a hook fails, m does not run,
+// and Send returns the error. A hook runs while Send holds the session,
+// so a hook must not call the host.
 func (h *Host) Send(ctx context.Context, id string, m Message) error {
 	if len(m) == 0 {
 		return fmt.Errorf("host: the message has no entries: %w", ErrInvalid)
@@ -58,6 +66,10 @@ func (h *Host) Send(ctx context.Context, id string, m Message) error {
 	if s.closing {
 		return fmt.Errorf("host: session %s: %w", s.id, ErrClosed)
 	}
+	m, err = s.inputLocked(ctx, m)
+	if err != nil {
+		return err
+	}
 	steerer, canSteer := s.runner.(agent.Steerer)
 	switch {
 	case s.run == nil:
@@ -68,6 +80,58 @@ func (h *Host) Send(ctx context.Context, id string, m Message) error {
 		s.queue = append(s.queue, m)
 	}
 	return nil
+}
+
+// inputLocked returns m as the run reads it: the entries of the
+// BeforeInput hooks of s, then m. The caller holds mu, and the agent
+// runs.
+func (s *hosted) inputLocked(ctx context.Context, m Message) (Message, error) {
+	if len(s.hostHooks) == 0 {
+		return m, nil
+	}
+	in := agent.Input{
+		Actor:   agent.InputActor(m),
+		Entries: m,
+	}
+	added, err := agent.RunBeforeInput(ctx, s.hostHooks, s.runner.State(), in)
+	if err != nil {
+		return nil, fmt.Errorf("host: session %s: %w", s.id, err)
+	}
+	if len(added) == 0 {
+		return m, nil
+	}
+	return append(Message(added), m...), nil
+}
+
+// afterRun calls each AfterRun hook of the plugins of s once, with the
+// actor and the error of the run, and keeps an entry of kind
+// [agent.KindHookError] in the log of runner for each error of a hook.
+// A nil runner, of an agent that did not start, gives the hooks the
+// zero state, and its errors go nowhere, because it has no log. An
+// error of a hook does not fail the session. The hooks run with no
+// lock of s held, and with a context that is not canceled, so they run
+// after an interrupt too.
+func (s *hosted) afterRun(ctx context.Context, runner agent.Runner, actor session.Actor, err error) {
+	s.mu.Lock()
+	hooks := s.hostHooks
+	s.mu.Unlock()
+	if len(hooks) == 0 {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	var st agent.State
+	if runner != nil {
+		st = runner.State()
+	}
+	r := agent.Run{
+		Actor: actor,
+		Err:   err,
+	}
+	hookErr := agent.RunAfterRun(ctx, hooks, st, r)
+	entries := agent.HookErrorEntries(agent.PointAfterRun, hookErr)
+	if len(entries) > 0 && runner != nil {
+		_, _ = runner.Log().Append(ctx, entries...)
+	}
 }
 
 // TakeHeld removes the held messages of the session id, and returns
@@ -134,7 +198,7 @@ func (h *Host) Compact(ctx context.Context, id, instructions string, opts ...Com
 	if len(s.runner.Log().Messages()) == 0 {
 		return fmt.Errorf("host: session %s: nothing to compact: %w", s.id, ErrInvalid)
 	}
-	s.beginRunLocked(true, func(ctx context.Context, runner agent.Runner) *agent.Stream {
+	s.beginRunLocked(true, session.Actor{}, func(ctx context.Context, runner agent.Runner) *agent.Stream {
 		if o.trigger != "" {
 			ctx = agent.WithCompactTrigger(ctx, o.trigger)
 		}
@@ -173,14 +237,16 @@ func (s *hosted) startRunLocked(m Message) {
 	if m != nil {
 		s.wakePending = false
 	}
-	s.beginRunLocked(false, func(ctx context.Context, runner agent.Runner) *agent.Stream {
+	actor := agent.InputActor(m)
+	s.beginRunLocked(false, actor, func(ctx context.Context, runner agent.Runner) *agent.Stream {
 		return s.stream(ctx, runner, m)
 	})
 }
 
 // beginRunLocked sets the session running, and runs the stream of start in
-// a new goroutine. compact marks the run of a [Host.Compact].
-func (s *hosted) beginRunLocked(compact bool, start func(context.Context, agent.Runner) *agent.Stream) {
+// a new goroutine. compact marks the run of a [Host.Compact], and actor
+// is the person of the run, or zero.
+func (s *hosted) beginRunLocked(compact bool, actor session.Actor, start func(context.Context, agent.Runner) *agent.Stream) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	s.run = ctx
 	s.cancelRun = cancel
@@ -189,7 +255,7 @@ func (s *hosted) beginRunLocked(compact bool, start func(context.Context, agent.
 	s.sess.StopReason = ""
 	s.sess.Error = ""
 	s.updateLocked()
-	s.runs.Go(func() { s.execute(ctx, compact, start) })
+	s.runs.Go(func() { s.execute(ctx, compact, actor, start) })
 }
 
 // outcome is what a run did, for [hosted.finish].
@@ -202,12 +268,15 @@ type outcome struct {
 }
 
 // execute runs the stream of start, and sends each agent event to the
-// agent stream. Then it ends the run. compact marks the run of a
-// [Host.Compact].
-func (s *hosted) execute(ctx context.Context, compact bool, start func(context.Context, agent.Runner) *agent.Stream) {
+// agent stream. Then it calls the AfterRun hooks, and ends the run.
+// compact marks the run of a [Host.Compact], and actor is the person of
+// the run. If the agent fails to start, the AfterRun hooks still run
+// once with the error.
+func (s *hosted) execute(ctx context.Context, compact bool, actor session.Actor, start func(context.Context, agent.Runner) *agent.Stream) {
 	out := outcome{compact: compact}
 	runner, err := s.freshRunner(ctx)
 	if err != nil {
+		s.afterRun(ctx, nil, actor, err)
 		s.finish(ctx, out, err)
 		return
 	}
@@ -243,6 +312,8 @@ func (s *hosted) execute(ctx context.Context, compact bool, start func(context.C
 	}
 	s.host.endChildren(s.id, reason, closed)
 	out.last = calls.last
+	// The hooks run before finish, so a held message starts after them.
+	s.afterRun(ctx, runner, actor, err)
 	s.finish(ctx, out, err)
 }
 

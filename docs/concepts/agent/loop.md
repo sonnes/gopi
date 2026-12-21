@@ -45,6 +45,7 @@ flowchart TD
 - A constructor such as `BeforeTool` returns a `Hook`, so one value goes in `Hooks` and in `Config.Hooks`.
 - `RunBeforeTool`, `RunAfterTool`, and `RunBeforeStop` run the chains that the CLI agents also run. So the order of the hooks and the answer to `agent.Ask` are the same on each driver.
 - The `BeforeTool` hooks run one call at a time, before the calls start. A hook that asks a person to approve a call then asks one question at a time.
+- The host points `BeforeInput` and `AfterRun` run around a run, not in it. A host calls them for each driver, as [Plugin](../plugin/plugin.md) says. An agent with no host calls them itself: `BeforeInput` before the input of `Run`, and `AfterRun` before `agent_end`, so the next run starts after it. Each gets the state, so a hook reads [Seen](seen.md) and needs no state of its own. An error of `AfterRun` goes to the log as an entry of kind `gopi.hook_error`, and the run keeps its result.
 - `BeforeStop` is the one hook that continues a run, so one place decides the stop. The agent has no turn cap, so a run stops early in one way: a `BeforeCall` hook that reads `State.Turn` returns an error.
 
 ## Map
@@ -55,6 +56,7 @@ flowchart TD
 | Change when a turn ends, a run stops, or a queue is drained | `pkg/agent/loop.go`     |
 | Change how the model is called                              | `pkg/agent/call.go`     |
 | Change how a tool call runs or its result is built          | `pkg/agent/toolcall.go` |
+| Change a host point or its input                            | `pkg/agent/hostpoint.go` |
 | Add a hook or change its input                              | `pkg/agent/hooks.go`    |
 
 ## Related Concepts

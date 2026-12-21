@@ -41,6 +41,8 @@ flowchart LR
 - The end of each run sets the cache state of the session from the last model call of the run. The sum in `Usage` counts the context once for each call, so it does not give the size of the next call. A caller then knows when the prompt cache expires, and how much a call after that time writes again.
 - The TTL of the cache comes from the cache writes of the last call, then from the TTL that the session has, then from the agent. A call that reads the cache and writes none keeps the TTL of the last write, because the provider keeps the time of the write. The host keeps the cache state in the stored session, so a restart keeps it.
 - `Compact` with `TriggerIdle` marks a compaction that the caller starts on an idle session, and the compaction entry stores the trigger `idle` on each driver. The host gives the trigger on the context of the run, because `Runner.Compact` takes only the instructions, and a CLI reports its own trigger. `LastRunCompact` tells a caller that the context in the cache is the compacted one.
+- The host applies its [plugins](../plugin/plugin.md) at each start of an agent, with the state of the log of the session, and calls the host points of their hooks for each driver. `BeforeInput` runs in `Send`, so its entries go before the message also when the message steers a run or waits. `AfterRun` runs once after each run, also after a failed start, before a held message starts, so the next run sees what it did.
+- The person of a message is the actor of its first entry that is not ephemeral and has a user actor. The caller sets it with `session.By` on the entries of `Text`, so the log tells each person apart, and the host needs no option of its own for it.
 - A message to a running session steers it, if the agent is a steerer. Otherwise the host holds the message for the end of the run, so a message is never lost.
 - A call waits for its confirmation on a channel of its own, so calls wait at the same time and end in any order.
 - The host checks the [permission rules](../permission/permission.md) of a session for each driver: the rules of the config, the rules of `Rules`, and the grants. One rule then matches the same calls on each driver that runs the rules hook. The driver gets only the Deny rules, to remove a tool.
@@ -63,6 +65,7 @@ flowchart LR
 | Change the check of a session config, or the agent config | `pkg/host/host.go` |
 | Change the session status, or the recovery at Open  | `pkg/host/status.go`    |
 | Change how the agent of a session starts or stops   | `pkg/host/session.go`   |
+| Change how a start applies the plugins              | `pkg/host/session.go`   |
 | Change how a message steers, waits, or runs         | `pkg/host/run.go`       |
 | Change the cache state of a session                 | `pkg/host/cache.go`     |
 | Change how a call waits for Confirm                 | `pkg/host/approval.go`  |
@@ -73,6 +76,7 @@ flowchart LR
 
 ## Related Concepts
 
+- [Plugin](../plugin/plugin.md)
 - [Driver](../agent/driver.md)
 - [Child Session](child-session.md)
 - [Section](../agent/section.md)

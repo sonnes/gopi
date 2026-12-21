@@ -19,6 +19,7 @@ import (
 	"github.com/sonnes/gopi/pkg/def"
 	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/permission"
+	"github.com/sonnes/gopi/pkg/plugin"
 	"github.com/sonnes/gopi/pkg/session"
 	"github.com/sonnes/gopi/pkg/tool"
 )
@@ -92,6 +93,8 @@ type Host struct {
 	calls     sync.WaitGroup
 	callsCtx  context.Context
 	stopCalls context.CancelCauseFunc
+	// plugins are the plugins of [Plugins], in order.
+	plugins []plugin.Plugin
 }
 
 // Option configures a [Host].
@@ -149,6 +152,26 @@ type SectionsFunc func(ctx context.Context, id string) ([]ai.Section, error)
 // only the prompt of its agent file.
 func Sections(fn SectionsFunc) Option {
 	return func(h *Host) { h.sections = fn }
+}
+
+// Plugins adds plugins to each session. At each start of an agent, the
+// host binds each plugin to the session, in order, with the state of
+// the log of the session, and merges the parts into the config of the
+// driver:
+//
+//   - Sections go after the sections of [Sections], Dirs after AddDirs,
+//     Deny after Deny, and Tools after the tools of [Tools]. ToolNames
+//     does not remove a tool of a plugin.
+//   - The host checks the Allow rules and the Deny rules of the parts
+//     at each tool call, with the rules of the config.
+//   - The driver gets the hooks at the points of the loop, after the
+//     hook of the rules. The host calls each hook at a host point
+//     itself, for each driver, and the driver never gets it. So a host
+//     point does not change how a driver of a CLI runs.
+//
+// An error of a bind fails the start, and names the plugin.
+func Plugins(ps ...plugin.Plugin) Option {
+	return func(h *Host) { h.plugins = append(h.plugins, ps...) }
 }
 
 // IDs sets the function that makes the ID of a session that the caller

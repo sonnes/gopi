@@ -12,6 +12,7 @@ import (
 	"github.com/sonnes/gopi/pkg/internal/resolve"
 	"github.com/sonnes/gopi/pkg/mcp"
 	"github.com/sonnes/gopi/pkg/permission"
+	"github.com/sonnes/gopi/pkg/plugin"
 	"github.com/sonnes/gopi/pkg/sandbox"
 	"github.com/sonnes/gopi/pkg/sandbox/fence"
 	"github.com/sonnes/gopi/pkg/session"
@@ -46,6 +47,9 @@ type Harness struct {
 	seeds     []Seeder
 	agentOpts []agent.Option
 	allow     []string
+	// plugins are the plugins of [Plugins]. A call binds them once, and
+	// then has none.
+	plugins []plugin.Plugin
 
 	// cfg is the config of the session of a call.
 	cfg agent.Config
@@ -90,6 +94,7 @@ func (h *Harness) call(c agent.Config) (*Harness, error) {
 	call.fence = slices.Clip(call.fence)
 	call.allow = slices.Clip(call.allow)
 	call.mcpTools = slices.Clip(call.mcpTools)
+	call.plugins = slices.Clip(call.plugins)
 	call.cfg = c
 	return &call, nil
 }
@@ -103,6 +108,11 @@ func (h *Harness) call(c agent.Config) (*Harness, error) {
 func (h *Harness) New(ctx context.Context, c agent.Config) (*agent.Agent, error) {
 	call, err := h.call(c)
 	if err != nil {
+		return nil, err
+	}
+	// An unsaved session has no ID and no log before New, so the
+	// plugins get no ID and the zero state.
+	if err := call.bindPlugins(ctx, "", agent.State{}); err != nil {
 		return nil, err
 	}
 	return call.newAgent(ctx, agentOrigin)
@@ -238,8 +248,11 @@ func (h *Harness) Skills(ctx context.Context, c agent.Config) ([]agent.Skill, er
 // start is [Harness.Start] after the call has its config. from gives
 // the origin of the assembly.
 func (h *Harness) start(ctx context.Context, from planner) (*agent.Agent, error) {
-	stored, err := h.resolve(ctx)
+	stored, st, err := h.resolve(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := h.bindPlugins(ctx, h.cfg.SessionID, st); err != nil {
 		return nil, err
 	}
 	call, closeMCP, err := h.connectMCP(ctx)
@@ -316,10 +329,14 @@ func (h *Harness) connectMCP(ctx context.Context) (*Harness, func() error, error
 // store directly, so that it does not create a session before the
 // model is known. If the session exists, the store of h gives the
 // snapshot that resolve read to the first load of the session.
-func (h *Harness) resolve(ctx context.Context) (string, error) {
+//
+// It also returns the state of the log of the session for the plugins
+// of h, from the same snapshot. A new session, or a call with no
+// plugins, gets the zero state.
+func (h *Harness) resolve(ctx context.Context) (string, agent.State, error) {
 	id := h.cfg.SessionID
 	if id == "" {
-		return "", errors.New("harness: the session id is required")
+		return "", agent.State{}, errors.New("harness: the session id is required")
 	}
 	// A subagent has the store of its parent already.
 	if h.store == nil {
@@ -332,19 +349,27 @@ func (h *Harness) resolve(ctx context.Context) (string, error) {
 	snap, err := h.store.Load(ctx, id)
 	switch {
 	case errors.Is(err, session.ErrNotFound):
-		return "", nil
+		return "", agent.State{}, nil
 	case err != nil:
-		return "", err
+		return "", agent.State{}, err
 	}
 
 	stored, _, err := SessionModel.Read(snap)
 	if err != nil {
-		return "", fmt.Errorf("harness: session %s: %w", id, err)
+		return "", agent.State{}, fmt.Errorf("harness: session %s: %w", id, err)
 	}
 	// A Spec in the config changes the model of the session.
 	if h.cfg.Spec == "" {
 		h.cfg.Spec = stored
 	}
+	var st agent.State
+	if len(h.plugins) > 0 {
+		log, err := session.Open(ctx, session.Preloaded(h.store, id, snap), id)
+		if err != nil {
+			return "", agent.State{}, fmt.Errorf("harness: session %s: %w", id, err)
+		}
+		st = agent.NewState(log)
+	}
 	h.store = session.Preloaded(h.store, id, snap)
-	return stored, nil
+	return stored, st, nil
 }

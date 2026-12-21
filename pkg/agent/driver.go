@@ -48,6 +48,12 @@ type Config struct {
 	// write, as it does Dir. The mode still decides which calls ask
 	// first. A driver of a CLI gives them to the sandbox of the CLI.
 	AddDirs []string
+	// NoNativeMemory turns off the memory that a CLI keeps on its own,
+	// so the agent has only the memory that the caller gives it, such as
+	// the memory of a plugin. The default is false: each CLI keeps its
+	// memory. A driver with no such memory, such as the harness, ignores
+	// it.
+	NoNativeMemory bool
 	// Limits are hard limits on the paths of the agent. The zero Limits
 	// sets no limit, so the mode and the rules decide each call.
 	Limits permission.Limits
@@ -130,7 +136,10 @@ type Config struct {
 	// Approve decides each tool call that needs a person. It also
 	// answers a BeforeTool hook that returns an [AskError].
 	Approve ApproveFunc
-	// Hooks change the loop of the agent.
+	// Hooks change the loop of the agent. A host gives a driver only the
+	// hooks of [LoopHooks], and calls the host points itself. A driver
+	// of a CLI refuses a hook at a host point. The harness runs one
+	// around each run, for a program with no host.
 	Hooks []Hook
 	// Compaction is the strategy that compacts the history. Without it,
 	// the harness uses its default strategy. A driver of a CLI ignores
@@ -377,7 +386,8 @@ type Waker interface {
 // so that a viewer of the log shows where the agent went on by itself.
 const KindWake = "gopi.wake"
 
-// Point names a point of the loop at which a hook runs.
+// Point names a point at which a hook runs: a point of the loop, or a
+// host point.
 type Point string
 
 // The points of the loop, in the order of the loop.
@@ -390,8 +400,17 @@ const (
 	PointBeforeStop Point = "BeforeStop"
 )
 
-// AllPoints lists each [Point], in the order of the loop.
-var AllPoints = []Point{
+// The host points. A host calls them around the runs of a session, for
+// each driver, so a driver of a CLI never calls them. An agent with no
+// host calls them around each run. See [BeforeInputHook] and
+// [AfterRunHook].
+const (
+	PointBeforeInput Point = "BeforeInput"
+	PointAfterRun    Point = "AfterRun"
+)
+
+// LoopPoints lists each point of the loop, in the order of the loop.
+var LoopPoints = []Point{
 	PointBeforeCall,
 	PointAfterCall,
 	PointBeforeTool,
@@ -400,10 +419,32 @@ var AllPoints = []Point{
 	PointBeforeStop,
 }
 
-// Points returns the points that h implements, in the order of the
-// loop.
+// HostPoints lists each host point, in the order of a run.
+var HostPoints = []Point{
+	PointBeforeInput,
+	PointAfterRun,
+}
+
+// AllPoints lists each [Point]: the host point BeforeInput, the points
+// of the loop in the order of the loop, then the host point AfterRun.
+var AllPoints = []Point{
+	PointBeforeInput,
+	PointBeforeCall,
+	PointAfterCall,
+	PointBeforeTool,
+	PointAfterTool,
+	PointAfterTurn,
+	PointBeforeStop,
+	PointAfterRun,
+}
+
+// Points returns the points that h implements, in the order of
+// [AllPoints].
 func Points(h Hook) []Point {
 	var out []Point
+	if _, ok := h.(BeforeInputHook); ok {
+		out = append(out, PointBeforeInput)
+	}
 	if _, ok := h.(BeforeCallHook); ok {
 		out = append(out, PointBeforeCall)
 	}
@@ -422,20 +463,32 @@ func Points(h Hook) []Point {
 	if _, ok := h.(BeforeStopHook); ok {
 		out = append(out, PointBeforeStop)
 	}
+	if _, ok := h.(AfterRunHook); ok {
+		out = append(out, PointAfterRun)
+	}
 	return out
 }
 
 // CheckHooks returns an error for the first hook that a driver cannot
-// run: a hook that uses a point that is not in supported, or a hook that
-// implements no point. The error for a point wraps
-// [errors.ErrUnsupported]. A driver fails on such a hook, because a
-// hook that guards a point must not miss a call. A hook with no point
-// is a hook with a misspelled method.
+// run: a hook that uses a point that is not in supported, a hook that
+// implements no point, or a hook at a host point and a loop point. The
+// error for a point wraps [errors.ErrUnsupported]. A driver fails on
+// such a hook, because a hook that guards a point must not miss a call.
+// A hook with no point is a hook with a misspelled method.
+//
+// A host calls the host points of a hook, and gives the driver only
+// [LoopHooks]. A hook at both kinds of point would then run in two
+// places, so CheckHooks refuses it for each driver. A driver of a CLI
+// supports only points of the loop, so it refuses a hook at a host
+// point that a caller gives it with no host.
 func CheckHooks(hooks []Hook, supported ...Point) error {
 	for i, h := range hooks {
 		points := Points(h)
 		if len(points) == 0 {
 			return fmt.Errorf("agent: hook %d (%T) implements no point", i+1, h)
+		}
+		if isHostHook(h) && isLoopHook(h) {
+			return fmt.Errorf("agent: hook %d (%T) uses a host point and a loop point", i+1, h)
 		}
 		for _, p := range points {
 			if !slices.Contains(supported, p) {
@@ -450,4 +503,42 @@ func CheckHooks(hooks []Hook, supported ...Point) error {
 		}
 	}
 	return nil
+}
+
+// LoopHooks returns the hooks of hooks that implement a point of the
+// loop, in order. A host gives them to the driver.
+func LoopHooks(hooks []Hook) []Hook {
+	var out []Hook
+	for _, h := range hooks {
+		if isLoopHook(h) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// HostHooks returns the hooks of hooks that implement a host point, in
+// order. A host keeps them, and calls them itself.
+func HostHooks(hooks []Hook) []Hook {
+	var out []Hook
+	for _, h := range hooks {
+		if isHostHook(h) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// isHostHook reports if h implements a host point.
+func isHostHook(h Hook) bool {
+	return slices.ContainsFunc(Points(h), func(p Point) bool {
+		return slices.Contains(HostPoints, p)
+	})
+}
+
+// isLoopHook reports if h implements a point of the loop.
+func isLoopHook(h Hook) bool {
+	return slices.ContainsFunc(Points(h), func(p Point) bool {
+		return slices.Contains(LoopPoints, p)
+	})
 }
