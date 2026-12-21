@@ -35,6 +35,7 @@ type Fake struct {
 
 	mu   sync.Mutex
 	news []SessionParams
+	cmds []*exec.Cmd
 }
 
 // SessionParams are the params of a session/new that a [Fake] keeps.
@@ -50,7 +51,10 @@ func UseFake(t *testing.T) *Fake {
 	f := &Fake{}
 	old := acphook.Start
 	t.Cleanup(func() { acphook.Start = old })
-	acphook.Start = func(*exec.Cmd) (cliproc.Pipes, error) {
+	acphook.Start = func(cmd *exec.Cmd) (cliproc.Pipes, error) {
+		f.mu.Lock()
+		f.cmds = append(f.cmds, cmd)
+		f.mu.Unlock()
 		return f.start(), nil
 	}
 	return f
@@ -77,6 +81,27 @@ func SkillFile(t *testing.T, r agent.Runner, name string) string {
 		return ""
 	}
 	return filepath.Join(dirs[len(dirs)-1], ".agents", "skills", name, def.SkillFile)
+}
+
+// Command is the Command of a [drivertest.Suite] for a driver over ACP.
+// It runs r on a [Fake], and returns the command of the first start.
+//
+// [drivertest.Suite]: github.com/sonnes/gopi/pkg/agent/internal/drivertest.Suite
+func Command(t *testing.T, r agent.Runner) *exec.Cmd {
+	t.Helper()
+	fake := UseFake(t)
+	_, err := r.Run(context.Background(), session.Text("Hi.")).Wait()
+	require.NoError(t, err)
+	cmds := fake.Cmds()
+	require.NotEmpty(t, cmds, "the run starts the agent")
+	return cmds[0]
+}
+
+// Cmds returns the command of each start, in order.
+func (f *Fake) Cmds() []*exec.Cmd {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]*exec.Cmd(nil), f.cmds...)
 }
 
 // News returns the params of each session/new, in order.

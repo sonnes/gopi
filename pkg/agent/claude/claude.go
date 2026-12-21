@@ -153,6 +153,21 @@ func (c config) environ() []string {
 	return cliproc.Environ(dropped, c.env)
 }
 
+// noMemoryVar turns off the auto memory of the CLI when its value is 1.
+// The variable wins over the autoMemoryEnabled setting, so a parent
+// with the value 0 would turn the memory on again.
+const noMemoryVar = "CLAUDE_CODE_DISABLE_AUTO_MEMORY"
+
+// sessionEnviron returns the environment of the CLI of one session. With
+// NoNativeMemory, noMemoryVar is 1, after the variables of Env.
+func (c config) sessionEnviron() []string {
+	env := c.environ()
+	if c.NoNativeMemory {
+		env = append(env, noMemoryVar+"=1")
+	}
+	return env
+}
+
 // newConfigs returns the configs of an agent of c with opts. The CLI
 // gets the prompt of the agent file and the body of each preloaded
 // skill as sections.
@@ -366,7 +381,10 @@ func (a *Agent) drop(proc *process) {
 // cliSettings are the settings of the CLI that the agent gives with
 // --settings.
 type cliSettings struct {
-	Permissions struct {
+	// AutoMemoryEnabled is false to turn off the auto memory of the CLI,
+	// and nil to keep the settings of the user.
+	AutoMemoryEnabled *bool `json:"autoMemoryEnabled,omitempty"`
+	Permissions       struct {
 		BlockReadsOutside  bool `json:"blockReadsOutsideWorkingDirectories,omitempty"`
 		BlockWritesOutside bool `json:"blockWritesOutsideWorkingDirectories,omitempty"`
 	} `json:"permissions"`
@@ -379,12 +397,16 @@ type sandboxSettings struct {
 }
 
 // settings returns the settings of the CLI, as JSON, that hold the
-// limits. ok is false if there is nothing to give.
-func settings(l permission.Limits) (string, bool, error) {
-	if l == (permission.Limits{}) {
+// limits, and autoMemoryEnabled false if noMemory is set. ok is false if
+// there is nothing to give.
+func settings(l permission.Limits, noMemory bool) (string, bool, error) {
+	if l == (permission.Limits{}) && !noMemory {
 		return "", false, nil
 	}
 	var s cliSettings
+	if noMemory {
+		s.AutoMemoryEnabled = new(bool)
+	}
 	s.Permissions.BlockReadsOutside = l.BlockReadsOutside
 	s.Permissions.BlockWritesOutside = l.BlockWritesOutside
 	if l.Fence {
@@ -534,7 +556,7 @@ func takenSession(err error, fresh string) bool {
 func cliCommand(c config, args []string) *exec.Cmd {
 	cmd := exec.Command(c.binary, args...)
 	cmd.Dir = c.Dir
-	cmd.Env = c.environ()
+	cmd.Env = c.sessionEnviron()
 	return cmd
 }
 
@@ -585,7 +607,7 @@ func cliArgs(c config, system string) ([]string, error) {
 		rules := claudeRules(removed)
 		args = append(args, "--disallowedTools", strings.Join(rules, ","))
 	}
-	s, ok, err := settings(c.Limits)
+	s, ok, err := settings(c.Limits, c.NoNativeMemory)
 	if err != nil {
 		return nil, err
 	}

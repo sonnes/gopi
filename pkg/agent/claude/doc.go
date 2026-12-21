@@ -59,6 +59,12 @@
 //     permissions.blockReadsOutsideWorkingDirectories,
 //     permissions.blockWritesOutsideWorkingDirectories, and
 //     sandbox.enabled. The CLI adds them to its own settings.
+//   - NoNativeMemory puts autoMemoryEnabled false in the settings of
+//     --settings, and sets CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 after the
+//     variables of [Env]. The variable wins over the setting, so a
+//     parent with the value 0 does not turn the memory on again. The
+//     CLI of a session and of a skill list gets both. The status check
+//     and the sign-in do not, and a model list has no config.
 //   - The agent calls Sections before each run, and appends the
 //     sections to the system prompt of the CLI. The CLI keeps its own
 //     prompt, because its tools depend on it. The first sections of a

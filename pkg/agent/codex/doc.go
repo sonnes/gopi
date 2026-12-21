@@ -68,6 +68,8 @@
 //   - Each folder of AddDirs is a writable root of the workspace-write
 //     sandbox, as Dir is. The read-only sandbox stays read-only, and
 //     the full access sandbox has no limits.
+//   - NoNativeMemory starts the app server with
+//     -c features.memories=false.
 //   - The agent ignores Compaction, Idle, Wake, Tools, and ToolNames,
 //     and each point of the loop other than BeforeTool. Codex has no
 //     hook callback over its protocol and no list of tools. The CLI runs

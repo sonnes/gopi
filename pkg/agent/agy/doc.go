@@ -11,6 +11,8 @@
 //   - The driver signs in with the Gemini API key if GEMINI_API_KEY is
 //     set in the environment of the process, and with the Google account
 //     of `agy acp --login` otherwise.
+//   - NoNativeMemory starts `agy --disable-memory acp`. The flag is a
+//     flag of agy, and `agy acp` rejects it after the subcommand.
 //   - Mode maps to the modes of agy: [permission.Default] to "default",
 //     [permission.AcceptEdits] to "accept-edits", and [permission.Bypass]
 //     to "auto". The "auto" mode still asks before an action that cannot

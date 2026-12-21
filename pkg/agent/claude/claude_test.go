@@ -731,6 +731,36 @@ func TestConfig(t *testing.T) {
 	assert.Equal(t, len(os.Environ())-2, len(cmd.Env), "three variables are out, and FOO is in")
 }
 
+func TestNoNativeMemoryWinsOverTheParent(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "0")
+	starts := claude.Replay(t, nil, "testdata/text.trace")
+	a := claude.New(
+		agent.Config{
+			Dir:            t.TempDir(),
+			NoNativeMemory: true,
+		},
+		claude.Env("CLAUDE_CODE_DISABLE_AUTO_MEMORY=0"),
+	)
+	defer closeAgent(t, a)
+
+	_, _, err := run(context.Background(), a, "Say hello")
+	require.NoError(t, err)
+
+	cmds := starts.Cmds()
+	require.Len(t, cmds, 1)
+	var last string
+	for _, kv := range cmds[0].Env {
+		if v, ok := strings.CutPrefix(kv, "CLAUDE_CODE_DISABLE_AUTO_MEMORY="); ok {
+			last = v
+		}
+	}
+	assert.Equal(t, "1", last)
+	args := cmds[0].Args
+	i := slices.Index(args, "--settings")
+	require.GreaterOrEqual(t, i, 0)
+	assert.Contains(t, args[i+1], `"autoMemoryEnabled":false`)
+}
+
 func TestThinkingOffDisablesThinking(t *testing.T) {
 	starts := claude.Replay(t, nil, "testdata/text.trace")
 	a := claude.New(agent.Config{Dir: t.TempDir(), Effort: ai.ThinkingOff})

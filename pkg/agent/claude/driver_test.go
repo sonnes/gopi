@@ -211,6 +211,16 @@ func TestDriverConformance(t *testing.T) {
 			}
 			return claude.SkillFile(folder, name)
 		},
+		Command: func(t *testing.T, r agent.Runner) *exec.Cmd {
+			starts := claude.Replay(t, nil, "testdata/text.trace")
+			_, err := r.Run(context.Background(), session.Text("Say hello")).Wait()
+			require.NoError(t, err)
+			return starts.Cmds()[0]
+		},
+		MemorySwitches: []string{
+			`"autoMemoryEnabled":false`,
+			"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
+		},
 	})
 }
 

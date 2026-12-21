@@ -361,6 +361,12 @@ func TestDriverConformance(t *testing.T) {
 			}
 			return filepath.Join(skillRoot, name, def.SkillFile)
 		},
+		Command: func(t *testing.T, r agent.Runner) *exec.Cmd {
+			a, ok := r.(*Agent)
+			require.True(t, ok, "the driver starts a *codex.Agent")
+			return appServer(configOf(t, a))
+		},
+		MemorySwitches: []string{"features.memories=false"},
 	})
 }
 

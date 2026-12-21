@@ -556,10 +556,18 @@ func (a *Agent) drop(c *conn) {
 	c.kill()
 }
 
+// noMemoryKey is the -c flag value that turns off the memories feature
+// of the CLI.
+const noMemoryKey = "features.memories=false"
+
 // appServer returns the command that starts the app server of c, with
-// the permission keys of [permissionArgs].
+// the permission keys of [permissionArgs]. With NoNativeMemory, it also
+// sets noMemoryKey.
 func appServer(c config) *exec.Cmd {
 	args := append([]string{"app-server"}, permissionArgs(c)...)
+	if c.NoNativeMemory {
+		args = append(args, "-c", noMemoryKey)
+	}
 	cmd := exec.Command(c.binary, args...)
 	cmd.Dir = c.Dir
 	cmd.Env = c.environ()

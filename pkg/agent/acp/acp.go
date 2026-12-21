@@ -57,6 +57,7 @@ type options struct {
 	modes      map[permission.Mode]string
 	inputKeys  map[string]string
 	steer      bool
+	noMemory   []string
 }
 
 // Name sets the name of the CLI: the result of CLI, the start of each
@@ -182,6 +183,15 @@ var defaultModes = map[permission.Mode]string{
 	permission.Default:     string(permission.Default),
 	permission.AcceptEdits: string(permission.AcceptEdits),
 	permission.Bypass:      string(permission.Bypass),
+}
+
+// NoMemory sets the arguments that turn off the memory that the agent
+// keeps on its own. For a config with [agent.Config.NoNativeMemory],
+// the driver puts them after the first word of the command, such as
+// []string{"agy", "--disable-memory", "acp"}. Without NoMemory, the
+// driver ignores NoNativeMemory.
+func NoMemory(args ...string) Option {
+	return func(o *options) { o.noMemory = slices.Clone(args) }
 }
 
 // Driver returns an [agent.CLIDriver] that runs the ACP v1 agent of
@@ -941,7 +951,11 @@ func startProcess(cfg config) (*conn, error) {
 	if len(cfg.command) == 0 {
 		return nil, fmt.Errorf("%s: the driver has no command", cfg.name)
 	}
-	cmd := exec.Command(cfg.command[0], cfg.command[1:]...)
+	args := cfg.command[1:]
+	if cfg.NoNativeMemory {
+		args = slices.Concat(cfg.noMemory, args)
+	}
+	cmd := exec.Command(cfg.command[0], args...)
 	cmd.Dir = cfg.Dir
 	cmd.Env = cliproc.Environ(nil, cfg.env)
 	p, err := acphook.Start(cmd)

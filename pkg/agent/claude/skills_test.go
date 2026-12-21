@@ -50,6 +50,28 @@ func TestDriver_Skills(t *testing.T) {
 	assert.True(t, strings.Contains(args[at+1], "claude-"), args[at+1])
 }
 
+func TestDriver_SkillsWithNoNativeMemory(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "0")
+	starts := claude.Replay(t, nil, "testdata/skills.trace")
+	drivertest.UseTemp(t)
+	lister, ok := claude.Driver().(agent.SkillLister)
+	require.True(t, ok)
+
+	_, err := lister.Skills(context.Background(), agent.Config{
+		Dir:            t.TempDir(),
+		Defs:           lintSet,
+		NoNativeMemory: true,
+	})
+
+	require.NoError(t, err)
+	cmds := starts.Cmds()
+	require.Len(t, cmds, 1)
+	assert.Equal(t, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", cmds[0].Env[len(cmds[0].Env)-1], "the list starts the CLI with its memory off")
+	at := slices.Index(cmds[0].Args, "--settings")
+	require.NotEqual(t, -1, at)
+	assert.Contains(t, cmds[0].Args[at+1], `"autoMemoryEnabled":false`)
+}
+
 func TestDriver_SkillsAreCached(t *testing.T) {
 	starts := claude.Replay(t, nil, "testdata/skills.trace")
 	drivertest.UseTemp(t)

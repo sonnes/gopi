@@ -502,7 +502,24 @@ func TestDriverSuite(t *testing.T) {
 		// The driver rejects each ToolNames, as the acp driver does.
 		IgnoresToolNames: true,
 		SkillFile:        acpfake.SkillFile,
+		Command:          acpfake.Command,
+		MemorySwitches:   []string{"--disable-memory"},
 	})
+}
+
+func TestNoNativeMemoryGoesBeforeTheSubcommand(t *testing.T) {
+	drivertest.UseTemp(t)
+	r, err := Driver(Binary("/opt/agy")).Start(context.Background(), agent.Config{
+		SessionID:      "s1",
+		Dir:            t.TempDir(),
+		NoNativeMemory: true,
+	})
+	require.NoError(t, err)
+	defer r.Close()
+
+	cmd := acpfake.Command(t, r)
+
+	assert.Equal(t, []string{"/opt/agy", "--disable-memory", "acp"}, cmd.Args)
 }
 
 // afterTool returns a hook at the point AfterTool.

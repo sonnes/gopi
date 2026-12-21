@@ -23,6 +23,12 @@ const defaultBinary = "agy"
 // acpArg is the subcommand that starts the ACP server of the CLI.
 const acpArg = "acp"
 
+// noMemoryArg turns off the native memory of the CLI for one process.
+// It is a flag of agy, not of acp: `agy acp --disable-memory` fails
+// with "flags provided but not defined", so it goes before acpArg.
+// Checked on agy 1.5.32.
+const noMemoryArg = "--disable-memory"
+
 // The sign-in methods of authenticate.
 const (
 	// authOAuth uses the Google account that `agy acp --login` saved.
@@ -99,6 +105,7 @@ func Driver(opts ...Option) agent.Driver {
 		acp.TurnCheck(checkTurn),
 		acp.Steer(),
 		acp.InputKeys(inputKeys),
+		acp.NoMemory(noMemoryArg),
 	)
 	return driver{
 		CLIDriver: d,

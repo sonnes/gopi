@@ -29,6 +29,8 @@
 //   - Dir is the cwd of the session, and AddDirs are its
 //     additionalDirectories, as absolute paths. An empty Dir is the
 //     working folder of the process. MCP are its mcpServers.
+//   - NoNativeMemory adds the arguments of [NoMemory] after the first
+//     word of the command. Without NoMemory, the driver ignores it.
 //   - The ID of Model goes to the config option of the category
 //     "model", and Effort goes to the config option of the category
 //     "thought_level". An option with no category matches by its id. A

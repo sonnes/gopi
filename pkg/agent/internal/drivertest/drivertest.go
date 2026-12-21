@@ -9,7 +9,11 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -49,12 +53,25 @@ type Suite struct {
 	// its agent writes the base of the prompt to the log, and then fails
 	// to start the CLI.
 	NoCLI agent.Driver
+	// Command runs r once, and returns the command that started the
+	// CLI. A driver that leaves it nil skips the case of
+	// NoNativeMemory.
+	Command func(t *testing.T, r agent.Runner) *exec.Cmd
+	// MemorySwitches turn off the native memory of the CLI. With
+	// NoNativeMemory, each switch is in an argument or a variable of the
+	// command. Without it, no switch is. A variable counts with its last
+	// value, as the CLI reads it. The case clears each variable of the
+	// switches in the environment of the test first.
+	MemorySwitches []string
 }
 
 // Run runs every case as a subtest of t.
 func Run(t *testing.T, s Suite) {
 	t.Run("Rejects", s.rejects)
 	t.Run("Preload", s.preload)
+	if s.Command != nil {
+		t.Run("NoNativeMemory", s.noNativeMemory)
+	}
 	if s.SkillFile == nil {
 		return
 	}
@@ -133,6 +150,77 @@ func (s Suite) rejects(t *testing.T) {
 			assert.ErrorContains(t, err, tt.wantText)
 		})
 	}
+}
+
+// noNativeMemory checks that the command of the CLI carries each memory
+// switch only with NoNativeMemory.
+func (s Suite) noNativeMemory(t *testing.T) {
+	tests := []struct {
+		name string
+		off  bool
+	}{
+		{name: "on", off: false},
+		{name: "off", off: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			UseTemp(t)
+			for _, sw := range s.MemorySwitches {
+				unsetVar(t, sw)
+			}
+			c := agent.Config{
+				SessionID:      sessionID,
+				Store:          session.NewMemoryStore(),
+				Tools:          s.Tools,
+				Dir:            t.TempDir(),
+				NoNativeMemory: tt.off,
+			}
+			r, err := s.Driver.Start(context.Background(), c)
+			require.NoError(t, err)
+			t.Cleanup(func() { r.Close() })
+
+			cmd := s.Command(t, r)
+
+			words := append(slices.Clone(cmd.Args), lastValues(cmd.Env)...)
+			for _, sw := range s.MemorySwitches {
+				has := slices.ContainsFunc(words, func(w string) bool {
+					return strings.Contains(w, sw)
+				})
+				assert.Equal(t, tt.off, has, "switch %q", sw)
+			}
+		})
+	}
+}
+
+// envName matches the name of an environment variable.
+var envName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+
+// unsetVar removes the variable of sw from the environment of the test,
+// if sw has the form NAME=VALUE.
+func unsetVar(t *testing.T, sw string) {
+	name, _, ok := strings.Cut(sw, "=")
+	if !ok || !envName.MatchString(name) {
+		return
+	}
+	t.Setenv(name, "")
+	require.NoError(t, os.Unsetenv(name))
+}
+
+// lastValues returns env with only the last value of each variable.
+func lastValues(env []string) []string {
+	last := make(map[string]int, len(env))
+	for i, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		last[name] = i
+	}
+	var out []string
+	for i, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		if last[name] == i {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // defs checks that a skill of the Defs reaches the CLI, that two
