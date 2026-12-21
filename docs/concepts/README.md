@@ -51,6 +51,12 @@ One page for each abstraction in gopi. A page holds the design rules of the abst
 | -------------------------- | --------------------------------------------------------------------------------------------- |
 | [Plugin](plugin/plugin.md) | How a stateless plugin adds sections, folders, rules, tools, and hooks to each session, and how the harness and a host apply them to each driver. |
 
+## memory
+
+| Concept                    | Description                                                                                   |
+| -------------------------- | --------------------------------------------------------------------------------------------- |
+| [Memory](memory/memory.md) | How the memory plugin gives each session plain folders of facts, loads the folders of the session into the prompt, and loads the folder of each person before their input. |
+
 ## agent
 
 | Concept                             | Description                                                                                   |

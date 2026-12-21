@@ -2,6 +2,7 @@ package permission
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -51,6 +52,15 @@ func Exact(c ai.ToolCall, dir string) (string, bool) {
 		return "", false
 	}
 	return text, true
+}
+
+// EditRule returns the rule on Edit for the absolute path p and each
+// path in the folder at p, as "Edit(//w/memory)". Each glob character
+// is escaped. A rule matches the spelling of a path in the input of a
+// call, so for a path through a symlink, give the rule of each
+// spelling.
+func EditRule(p string) string {
+	return withContent(editRuleName, "/"+escapeGlob(filepath.Clean(p)))
 }
 
 // exactRule returns the rule of [Exact] before the check.

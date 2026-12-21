@@ -63,6 +63,7 @@ Add a term when you name a new abstraction. Keep one name for one thing.
 | tag           | The key and the content hash of the item of context that an entry carries | label, marker, fingerprint |
 | seen          | What the model of a session read: the sections, the people, the tagged items, and the count of compactions. The state computes it from the log and the events | context map, memory index |
 | plugin        | What adds sections, folders, rules, tools, and hooks to each session, on each driver. It keeps no state of its own | extension, add-on, module |
+| memory folder | A folder of plain files that the agent reads and writes as its memory. Its entry file loads into the prompt, for the session or for one person | memory scope, memory store, knowledge base |
 | host point    | A hook point that the host calls around the runs of a session, for each driver: BeforeInput and AfterRun | session hook, run hook |
 | seed          | The first entries of a new session, which the seeders of a harness build once, such as the working directory and the date | preamble, initial context |
 | definition    | An agent or a skill that a person writes, and that a store reads for the harness | spec, manifest, config |

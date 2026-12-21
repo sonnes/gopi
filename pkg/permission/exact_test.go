@@ -209,3 +209,25 @@ func TestExactCommandRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestEditRuleAllowsEachPathInTheFolder(t *testing.T) {
+	dir := t.TempDir()
+	mem := filepath.Join(dir, "mem[1]")
+	rule := permission.EditRule(mem)
+	tests := []struct {
+		name string
+		call ai.ToolCall
+		want permission.Match
+	}{
+		{name: "a write in the folder", call: pathCall(t, "write_file", filepath.Join(mem, "a.md")), want: permission.AllowMatch},
+		{name: "an edit in a subfolder", call: pathCall(t, "edit_file", filepath.Join(mem, "x", "a.md")), want: permission.AllowMatch},
+		{name: "a write next to the folder", call: pathCall(t, "write_file", filepath.Join(dir, "mem1", "a.md")), want: permission.NoMatch},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, _, err := permission.Rules{Allow: []string{rule}}.Check(tt.call, dir)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
