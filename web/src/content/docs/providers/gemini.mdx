@@ -7,7 +7,7 @@ import SpecSheet from "../../../components/figures/SpecSheet.astro";
 import Ladder from "../../../components/figures/Ladder.astro";
 
 <SpecSheet
-  alt="The gemini package calls the Interactions API for text and objects, the Decisions API for decisions, and the models API for images and the model list. It implements TextProvider, ObjectProvider, DecisionProvider, ImageProvider, ModelLister, and KeyChecker, and not TokenCounter. New takes APIKey, BaseURL, and HTTPClient. The model IDs in models.json are gemini-3.5-flash-lite, gemini-3.8-flash, gemini-4-argon, gemini-4-carbon, gemini-4-hydrogen, and gemini-4-neon, the decision model ID is gemini-decision-1, and the image model ID is gemini-nano-banana-2.1. A model and the provider bind into a language model."
+  alt="The gemini package calls the Interactions API for text and objects, the Decisions API for decisions, and the models API for images and the model list. It implements TextProvider, ObjectProvider, DecisionProvider, ImageProvider, ModelLister, and KeyChecker, and not TokenCounter. New takes APIKey, BaseURL, and HTTPClient. The model IDs in models.json are gemini-3.5-flash-lite, gemini-3.8-flash, gemini-4-argon, gemini-4-carbon, gemini-4-hydrogen, gemini-4-neon, and gemini-helium, the decision model ID is gemini-decision-1, and the image model ID is gemini-nano-banana-2.1. A model and the provider bind into a language model."
   pkg="pkg/ai/gemini"
   api="Interactions API, Decisions API, and models API"
   implements={["TextProvider", "ObjectProvider", "DecisionProvider", "ImageProvider", "ModelLister", "KeyChecker"]}
@@ -24,6 +24,7 @@ import Ladder from "../../../components/figures/Ladder.astro";
     ["gemini-4-carbon", "ai"],
     ["gemini-4-hydrogen", "ai"],
     ["gemini-4-neon", "ai"],
+    ["gemini-helium", "ai"],
     ["gemini-decision-1", "value"],
     ["gemini-nano-banana-2.1", "value"],
   ]}
