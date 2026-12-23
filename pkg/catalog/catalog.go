@@ -474,6 +474,30 @@ func (c *Catalog) driverModelLocked(id, modelID string) (ai.Model, error) {
 	return m, nil
 }
 
+// ProviderDriver resolves spec to its driver with [Catalog.Driver], or
+// to the driver of the provider of spec when the model is no longer
+// registered. A provider with a driver returns that driver, and a text
+// provider returns the [Catalog.DefaultDriver]. It returns false when
+// no driver serves spec or its provider.
+func (c *Catalog) ProviderDriver(spec string) (agent.Driver, bool) {
+	if d, _, err := c.Driver(spec); err == nil {
+		return d, true
+	}
+	prefix, _, ok := strings.Cut(spec, "/")
+	if !ok {
+		return nil, false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if d, ok := c.drivers[prefix]; ok {
+		return d, true
+	}
+	if e, ok := c.providers[prefix]; ok && e.text != nil && c.defaultDriver != nil {
+		return c.defaultDriver, true
+	}
+	return nil, false
+}
+
 // checkOutput returns an error that wraps [errors.ErrUnsupported] if the
 // output of m is known and does not have want. A model with no output
 // list passes, because most model lists do not say what a model gives.

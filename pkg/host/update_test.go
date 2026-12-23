@@ -10,6 +10,7 @@ import (
 
 	"github.com/sonnes/gopi/pkg/agent"
 	"github.com/sonnes/gopi/pkg/ai"
+	"github.com/sonnes/gopi/pkg/catalog"
 	"github.com/sonnes/gopi/pkg/host"
 	"github.com/sonnes/gopi/pkg/permission"
 )
@@ -173,4 +174,109 @@ func TestUpdateChangesTheMCPServers(t *testing.T) {
 	f.send(t, "s1", "b")
 	runEnd(t, events)
 	assert.Equal(t, []agent.MCPServer{second}, f.lastConfig(t).MCP, "the next start reads the new servers")
+}
+
+func TestUpdateFromARemovedDriverModel(t *testing.T) {
+	f := newFixture(t)
+	f.cat.RegisterDriver("cli", f.driver, ai.Model{ID: "old"}, ai.Model{ID: "new"})
+	ctx := context.Background()
+	f.create(t, host.Config{ID: "s1", Model: "cli/old"})
+	_, events := f.watch(t)
+	f.send(t, "s1", "a")
+	runEnd(t, events)
+
+	f.cat = catalog.New()
+	f.cat.RegisterDriver("cli", f.driver, ai.Model{ID: "new"})
+	f.cat.RegisterDriver("other", otherDriver{f.driver}, ai.Model{ID: "x"})
+	f = f.restart(t)
+
+	_, err := f.h.Update(ctx, "s1", func(c *host.Config) {
+		c.Model = "other/x"
+	})
+	require.ErrorIs(t, err, host.ErrInvalid, "another kind of agent still refuses")
+
+	got, err := f.h.Update(ctx, "s1", func(c *host.Config) {
+		c.Model = "cli/new"
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "cli/new", got.Model)
+
+	_, events = f.watch(t)
+	f.send(t, "s1", "b")
+	runEnd(t, events)
+	assert.Equal(t, "cli/new", f.lastConfig(t).Spec)
+	assert.Equal(t, []string{"a", "b"}, f.model.texts(), "the agent resumes the log")
+}
+
+func TestUpdateFromARemovedProviderModel(t *testing.T) {
+	f := newFixture(t)
+	f.cat.RegisterTextProvider("p1", f.model, ai.Model{ID: "old"}, ai.Model{ID: "new"})
+	ctx := context.Background()
+	f.create(t, host.Config{ID: "s1", Model: "p1/old"})
+	_, events := f.watch(t)
+	f.send(t, "s1", "a")
+	runEnd(t, events)
+
+	f.cat = catalog.New()
+	f.cat.RegisterTextProvider("p1", f.model, ai.Model{ID: "new"})
+	f.cat.DefaultDriver(f.driver)
+	f = f.restart(t)
+
+	got, err := f.h.Update(ctx, "s1", func(c *host.Config) {
+		c.Model = "p1/new"
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "p1/new", got.Model)
+
+	_, events = f.watch(t)
+	f.send(t, "s1", "b")
+	runEnd(t, events)
+	assert.Equal(t, "p1/new", f.lastConfig(t).Spec)
+	assert.Equal(t, []string{"a", "b"}, f.model.texts(), "the agent resumes the log")
+}
+
+func TestUpdateFromARemovedProviderRefuses(t *testing.T) {
+	f := newFixture(t)
+	f.cat.RegisterDriver("cli", f.driver, ai.Model{ID: "old"})
+	ctx := context.Background()
+	f.create(t, host.Config{ID: "s1", Model: "cli/old"})
+
+	f.cat = catalog.New()
+	f.cat.RegisterTextProvider("fake", f.model, ai.Model{ID: "m"})
+	f.cat.DefaultDriver(f.driver)
+	f = f.restart(t)
+	before, _ := f.h.Get("s1")
+
+	_, err := f.h.Update(ctx, "s1", func(c *host.Config) {
+		c.Model = "fake/m"
+	})
+
+	require.ErrorIs(t, err, host.ErrInvalid)
+	got, _ := f.h.Get("s1")
+	assert.Equal(t, before, got, "a refused change changes nothing")
+}
+
+func TestUpdateNonModelFieldsWithARemovedModel(t *testing.T) {
+	f := newFixture(t)
+	f.cat.RegisterDriver("cli", f.driver, ai.Model{ID: "old"})
+	ctx := context.Background()
+	f.create(t, host.Config{ID: "s1", Model: "cli/old"})
+
+	f.cat = catalog.New()
+	f.cat.RegisterDriver("cli", f.driver, ai.Model{ID: "new"})
+	f = f.restart(t)
+
+	got, err := f.h.Update(ctx, "s1", func(c *host.Config) {
+		c.Mode = permission.AcceptEdits
+		c.Allow = []string{"echo"}
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, "cli/old", got.Model)
+	assert.Equal(t, permission.AcceptEdits, got.Mode)
+
+	_, err = f.h.Update(ctx, "s1", func(c *host.Config) {
+		c.Mode = "plan"
+	})
+	require.ErrorIs(t, err, host.ErrInvalid)
 }

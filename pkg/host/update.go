@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -18,10 +19,11 @@ import (
 // agent.
 //
 // Update returns [ErrInvalid] if change sets another ID, Dir, AddDirs,
-// or Agent, or a model of another kind of agent, because the
-// new agent then cannot resume the conversation. It also returns
-// [ErrInvalid] for a config that [Host.Create] refuses. Such a change
-// changes nothing.
+// or Agent, or a model of another kind of agent, or changes Model when
+// the provider of the old model has no driver, because the new agent
+// then cannot resume the conversation. It also returns [ErrInvalid] for
+// a config that [Host.Create] refuses, apart from an unchanged Model
+// that left the catalog. Such a change changes nothing.
 // If the host does not know the session, Update returns [ErrNotFound].
 func (h *Host) Update(ctx context.Context, id string, change func(*Config)) (Session, error) {
 	s, err := h.session(id)
@@ -92,13 +94,29 @@ func (h *Host) checkChange(old, config Config) error {
 	if !fixed {
 		return fmt.Errorf("the ID, the folders, and the agent file cannot change: %w", ErrInvalid)
 	}
+	if config.Model == old.Model {
+		err := errors.Join(
+			checkModel(config),
+			checkEffort(config),
+			checkMode(config),
+			config.rules().Validate(),
+			h.checkTools(config),
+		)
+		if err != nil {
+			return fmt.Errorf("%w: %w", err, ErrInvalid)
+		}
+		return nil
+	}
 	driver, _, err := h.agentConfig(config)
 	if err != nil {
+		if !errors.Is(err, ErrInvalid) {
+			return fmt.Errorf("%w: %w", err, ErrInvalid)
+		}
 		return err
 	}
-	oldDriver, _, err := h.cat.Driver(old.Model)
-	if err != nil {
-		return err
+	oldDriver, ok := h.cat.ProviderDriver(old.Model)
+	if !ok {
+		return fmt.Errorf("the model %s has no driver: %w", old.Model, ErrInvalid)
 	}
 	// Each kind of agent keeps its own conversation, so the type of the
 	// driver names the conversation that the agent resumes. A driver

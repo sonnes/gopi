@@ -119,6 +119,92 @@ func TestCatalog_DriverWithoutDefault(t *testing.T) {
 	require.ErrorIs(t, err, catalog.ErrNoDriver)
 }
 
+func TestCatalog_ProviderDriver(t *testing.T) {
+	noDefault := catalog.New()
+	noDefault.RegisterTextProvider("anthropic", textProvider{}, ai.Model{ID: "opus"})
+
+	tests := []struct {
+		name       string
+		cat        *catalog.Catalog
+		spec       string
+		wantDriver agent.Driver
+		wantOK     bool
+	}{
+		{
+			name:       "a registered model of a driver",
+			cat:        driverCatalog(),
+			spec:       "claude-code/opus",
+			wantDriver: cliDriver,
+			wantOK:     true,
+		},
+		{
+			name:       "a registered model of a text provider",
+			cat:        driverCatalog(),
+			spec:       "anthropic/opus",
+			wantDriver: harnessDriver,
+			wantOK:     true,
+		},
+		{
+			name:       "a registered bare ID",
+			cat:        driverCatalog(),
+			spec:       "codex-mini",
+			wantDriver: cliDriver,
+			wantOK:     true,
+		},
+		{
+			name:       "a removed model on a driver provider",
+			cat:        driverCatalog(),
+			spec:       "claude-code/removed",
+			wantDriver: cliDriver,
+			wantOK:     true,
+		},
+		{
+			name:       "a removed model on a text provider with DefaultDriver",
+			cat:        driverCatalog(),
+			spec:       "anthropic/removed",
+			wantDriver: harnessDriver,
+			wantOK:     true,
+		},
+		{
+			name:   "a text provider with no DefaultDriver",
+			cat:    noDefault,
+			spec:   "anthropic/removed",
+			wantOK: false,
+		},
+		{
+			name:   "a registered model on a text provider with no DefaultDriver",
+			cat:    noDefault,
+			spec:   "anthropic/opus",
+			wantOK: false,
+		},
+		{
+			name:   "a provider with no text and no driver",
+			cat:    driverCatalog(),
+			spec:   "paint/removed",
+			wantOK: false,
+		},
+		{
+			name:   "an unknown provider",
+			cat:    driverCatalog(),
+			spec:   "nope/opus",
+			wantOK: false,
+		},
+		{
+			name:   "an unknown bare ID",
+			cat:    driverCatalog(),
+			spec:   "removed",
+			wantOK: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, ok := tt.cat.ProviderDriver(tt.spec)
+			assert.Equal(t, tt.wantOK, ok)
+			assert.Equal(t, tt.wantDriver, d)
+		})
+	}
+}
+
 func TestCatalog_DriverUnknownModelError(t *testing.T) {
 	_, _, err := driverCatalog().Driver("claude-code/haiku")
 
