@@ -88,13 +88,32 @@ func TestDriverSteer(t *testing.T) {
 	assert.Contains(t, last.Text(), "4 lines", "the reply answers the steer")
 
 	var refs []string
+	var msgUsage []ai.Usage
 	for _, en := range r.Log().Entries() {
 		if en.Message.Role == ai.RoleAssistant {
 			refs = append(refs, en.Ref)
+			msgUsage = append(msgUsage, en.Message.Usage)
 		}
 	}
 	require.NotEmpty(t, refs)
 	assert.NotEqual(t, refs[0], refs[len(refs)-1], "a message after the steer counts the text block of the steer")
+	assert.Equal(t, []ai.Usage{
+		{
+			Input:  12220,
+			Output: 118,
+		},
+		{
+			Input:     2565,
+			Output:    173,
+			CacheRead: 10012,
+		},
+		{},
+		{
+			Input:     2311,
+			Output:    671,
+			CacheRead: 10528,
+		},
+	}, msgUsage)
 }
 
 // toolInput returns the command of the bash call of the assistant message m.

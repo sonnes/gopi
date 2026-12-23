@@ -118,16 +118,22 @@
 // with the raw output or the content as its result. [ToolResult] can
 // give the result from the raw output instead, because an agent can
 // report a failed call as completed. While a call runs,
-// the text, the thinking, and each new call wait until the last open
-// call ends, so the log has each result before the next message. A
-// call with no result at the end of the turn gets an error result. An
-// update with input, a name, a kind, or a title changes a call that has
-// not started, and the driver maps its name and input again. A tool_call
-// with an ID that the turn has is an update of that call, and a
-// tool_call with no ID is dropped. The
-// result of session/prompt gives the stop reason of the last message,
-// and the usage of the run in agent_end. A stored message has no usage.
-// The other updates send no event. [TurnCheck] then checks the stop
+// the text, the thinking, each new call, and each usage_update wait
+// until the last open call ends, so the log has each result before the
+// next message. A call with no result at the end of the turn gets an
+// error result. An update with input, a name, a kind, or a title
+// changes a call that has not started, and the driver maps its name and
+// input again. A tool_call with an ID that the turn has is an update of
+// that call, and a tool_call with no ID is dropped. The result of
+// session/prompt gives the stop reason of the last message, and the
+// usage of the run in agent_end. Each stored assistant message gets the
+// per-call delta of _meta.antigravity.turnUsage from usage_update when
+// the agent sends it. When the agent sends no turnUsage, a prompt that
+// stores one assistant message gives it the usage of session/prompt,
+// and a usage_update with used > 0 gives Input as a fallback. The
+// first non-empty assistant message after an update consumes the
+// pending usage, and a multi-call session/prompt sum is never attached
+// to one message. The other updates send no event. [TurnCheck] then checks the stop
 // reason and the last reply, because an agent can report a failed model
 // call as a normal reply. Its error fails the run, and the log keeps
 // the reply.

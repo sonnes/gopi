@@ -205,6 +205,12 @@ func TestRecorded(t *testing.T) {
 		CacheRead:  usage.CacheRead,
 		CacheWrite: usage.CacheWrite,
 	}, end.Usage)
+	for _, m := range msgs {
+		if m.Role == ai.RoleAssistant {
+			assert.NotZero(t, m.Usage, "each assistant message has usage")
+		}
+	}
+	assert.NotEqual(t, end.Usage, last.Usage, "the last message does not get the usage of the whole turn")
 }
 
 // recordedUsage is the usage of the result of session/prompt.

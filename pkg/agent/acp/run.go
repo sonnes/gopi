@@ -45,6 +45,22 @@ type turn struct {
 	// used is the last count of the tokens in the context of the
 	// session, from a usage_update, or 0 if the turn got none.
 	used int
+	// turnBase is the cumulative turnUsage of the active session/prompt
+	// up to the last usage_update.
+	turnBase ai.Usage
+	// hasTurnUsage reports that the active session/prompt sent
+	// _meta.antigravity.turnUsage on a usage_update.
+	hasTurnUsage bool
+	// callUsage is the token usage accumulated for the next stored
+	// assistant message.
+	callUsage ai.Usage
+	// callUsed is the fallback token count from used on usage_update
+	// for the next stored assistant message when the active
+	// session/prompt sends no turnUsage.
+	callUsed int
+	// promptMessages is the count of the assistant messages stored in
+	// the active session/prompt.
+	promptMessages int
 
 	// blocks is the number of content blocks of the open message.
 	blocks int
@@ -77,7 +93,8 @@ type turn struct {
 	// in the order of their start.
 	open []string
 	// queue holds the updates that wait for the open calls to end: a
-	// chunk, a tool_call, and the result of a call that did not start.
+	// chunk, a tool_call, a usage_update, and the result of a call that
+	// did not start.
 	queue []update
 
 	// steer sends the steers of the runner during the turn, or is nil
@@ -246,6 +263,9 @@ func (t *turn) finish(ctx context.Context, m message) (ai.Usage, error) {
 	if ctx.Err() != nil {
 		t.queue = nil
 	}
+	if ctx.Err() == nil && len(t.pending) > 0 {
+		t.applyPromptUsage(res.Usage)
+	}
 	for {
 		if err := t.flush(ctx); err != nil {
 			return t.early, err
@@ -262,6 +282,8 @@ func (t *turn) finish(ctx context.Context, m message) (ai.Usage, error) {
 	if ctx.Err() != nil {
 		reason = ai.StopReasonAborted
 		runErr = ctx.Err()
+	} else {
+		t.applyPromptUsage(res.Usage)
 	}
 	reply := t.reply()
 	if err := t.end(ctx, reason, nil); err != nil {
@@ -337,11 +359,22 @@ func (t *turn) endEarly(ctx context.Context, m message) error {
 		return m.isResponse(id)
 	})
 	t.early = t.early.Add(usage(res.Usage))
+	t.applyPromptUsage(res.Usage)
 	if len(t.pending) > 0 || len(t.open) > 0 {
+		t.resetPromptUsage()
+		if len(t.pending) > 0 {
+			// The pending call belongs to the prompt that ended, so its
+			// flush does not count as a message of the next prompt.
+			t.promptMessages = -1
+		}
 		return nil
 	}
 	reply := t.reply()
-	if err := t.end(ctx, stopReason(res.StopReason), nil); err != nil {
+	err := t.end(ctx, stopReason(res.StopReason), nil)
+	t.callUsage = ai.Usage{}
+	t.callUsed = 0
+	t.resetPromptUsage()
+	if err != nil {
 		return err
 	}
 	if err := t.keepSteers(ctx); err != nil {
@@ -412,6 +445,8 @@ func (t *turn) dropOpen() {
 	t.emitter.Drop()
 	t.blocks = 0
 	t.kind = ""
+	t.callUsage = ai.Usage{}
+	t.callUsed = 0
 	t.pending = nil
 	clear(t.index)
 	clear(t.fields)
@@ -430,10 +465,9 @@ func (t *turn) reply() []ai.Content {
 
 // apply maps one notification of the agent. It ignores each other
 // session and each kind of update that sends no event, such as plan
-// and session_info_update. A usage_update keeps the count of the tokens
-// in the context and sends no event, because the state of a CLI agent
-// has no context size. An available_commands_update gives the list to
-// the commands function.
+// and session_info_update. A usage_update records the context size and
+// the token usage for the next assistant message, and sends no event.
+// An available_commands_update gives the list to the commands function.
 func (t *turn) apply(ctx context.Context, m message) error {
 	if m.Method == methodPermission || m.Method == methodElicit {
 		return t.ask(ctx, m)
@@ -470,10 +504,10 @@ func (t *turn) ask(ctx context.Context, m message) error {
 }
 
 // handle maps one update of the session. While a call is open, a chunk,
-// a tool_call, and the result of a call that did not start wait in the
-// queue. When the last open call ends, the queue replays. So the log
-// has the result of each call before the next message, as the turn
-// order of the loop needs.
+// a tool_call, a usage_update, and the result of a call that did not
+// start wait in the queue. When the last open call ends, the queue
+// replays. So the log has the result of each call before the next
+// message, as the turn order of the loop needs.
 func (t *turn) handle(ctx context.Context, u update) error {
 	switch u.SessionUpdate {
 	case updateMessage, updateThought:
@@ -521,7 +555,11 @@ func (t *turn) handle(ctx context.Context, u update) error {
 		}
 		return nil
 	case updateUsage:
-		t.used = u.Used
+		if len(t.open) > 0 {
+			t.queue = append(t.queue, u)
+			return nil
+		}
+		t.recordUsage(u)
 	case updateCommands:
 		if t.commands != nil {
 			t.commands(u.AvailableCommands)
@@ -695,6 +733,56 @@ func (t *turn) result(ctx context.Context, id string, result ai.ToolResult) erro
 	return nil
 }
 
+// recordUsage updates the context token count and accumulates the
+// per-call token usage for the next stored assistant message.
+func (t *turn) recordUsage(u update) {
+	t.used = u.Used
+	if u.Meta != nil && u.Meta.Antigravity.TurnUsage != nil {
+		t.hasTurnUsage = true
+		t.callUsed = 0
+		cur := usage(u.Meta.Antigravity.TurnUsage)
+		if belowUsage(cur, t.turnBase) {
+			t.turnBase = ai.Usage{}
+		}
+		delta := subUsage(cur, t.turnBase)
+		t.turnBase = cur
+		t.callUsage = t.callUsage.Add(delta)
+		return
+	}
+	if !t.hasTurnUsage && u.Used > 0 {
+		t.callUsed = u.Used
+	}
+}
+
+// applyPromptUsage sets the usage of a single-call prompt from its
+// session/prompt result when no usage_update reported turnUsage.
+func (t *turn) applyPromptUsage(u *promptUsage) {
+	if !t.hasTurnUsage && t.promptMessages == 0 && u != nil {
+		t.callUsage = usage(u)
+		t.callUsed = 0
+	}
+}
+
+// resetPromptUsage clears the per-prompt cumulative usage state when a
+// steered session/prompt ends early.
+func (t *turn) resetPromptUsage() {
+	t.turnBase = ai.Usage{}
+	t.hasTurnUsage = false
+	t.promptMessages = 0
+}
+
+// takeCallUsage consumes and returns the usage of the assistant message
+// that ends.
+func (t *turn) takeCallUsage() ai.Usage {
+	u := t.callUsage
+	if u == (ai.Usage{}) && !t.hasTurnUsage && t.callUsed > 0 {
+		u = ai.Usage{Input: t.callUsed}
+	}
+	t.callUsage = ai.Usage{}
+	t.callUsed = 0
+	return u
+}
+
 // end stores the open assistant message with reason, then returns err.
 // A message with no content is dropped.
 func (t *turn) end(ctx context.Context, reason ai.StopReason, err error) error {
@@ -709,11 +797,14 @@ func (t *turn) end(ctx context.Context, reason ai.StopReason, err error) error {
 		t.emitter.Drop()
 		return err
 	}
+	msgUsage := t.takeCallUsage()
+	t.promptMessages++
 	endErr := t.emitter.End(ctx, ai.Message{
 		Role:       ai.RoleAssistant,
 		Content:    p.Content,
 		Model:      t.model,
 		StopReason: reason,
+		Usage:      msgUsage,
 	})
 	if endErr != nil {
 		return endErr
@@ -893,6 +984,24 @@ func usage(u *promptUsage) ai.Usage {
 		Output:     u.OutputTokens,
 		CacheRead:  u.CachedReadTokens,
 		CacheWrite: u.CachedWriteTokens,
+	}
+}
+
+// belowUsage reports whether any token count of cur is below base.
+func belowUsage(cur, base ai.Usage) bool {
+	return cur.Input < base.Input ||
+		cur.Output < base.Output ||
+		cur.CacheRead < base.CacheRead ||
+		cur.CacheWrite < base.CacheWrite
+}
+
+// subUsage returns cur minus base, category by category.
+func subUsage(cur, base ai.Usage) ai.Usage {
+	return ai.Usage{
+		Input:      cur.Input - base.Input,
+		Output:     cur.Output - base.Output,
+		CacheRead:  cur.CacheRead - base.CacheRead,
+		CacheWrite: cur.CacheWrite - base.CacheWrite,
 	}
 }
 

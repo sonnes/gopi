@@ -1,0 +1,13 @@
+stdiorr trace v1
+# A two-call turn where _meta.antigravity.turnUsage resets below the previous baseline.
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{}}},"clientInfo":{"name":"gopi","version":"0.0.0"}}}
+< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}
+> {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/work","mcpServers":[]}}
+< {"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-1","models":{"availableModels":[{"modelId":"m1","name":"Model One"}],"currentModelId":"m1"}}}
+> {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"sess-1","prompt":[{"type":"text","text":"Hi."}]}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"usage_update","used":5200,"size":1048576,"_meta":{"antigravity":{"turnUsage":{"inputTokens":5000,"outputTokens":200,"cachedReadTokens":0,"cachedWriteTokens":0}}}}}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"ls","name":"run_command","kind":"execute","status":"pending","rawInput":{"command":"ls"}}}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"completed","rawOutput":"a\nb"}}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done."}}}}
+< {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"usage_update","used":5400,"size":1048576,"_meta":{"antigravity":{"turnUsage":{"inputTokens":400,"outputTokens":60,"cachedReadTokens":4940,"cachedWriteTokens":0}}}}}}
+< {"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":5400,"outputTokens":260,"cachedReadTokens":4940,"cachedWriteTokens":0}}}

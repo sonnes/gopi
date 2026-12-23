@@ -64,6 +64,23 @@ func TestRunSteerDuringText(t *testing.T) {
 		"user: Be short.",
 		"assistant: OK.",
 	}, got, "the reply to the first prompt ends before the steer")
+	var msgUsage []ai.Usage
+	for _, m := range messages(r) {
+		if m.Role == ai.RoleAssistant {
+			msgUsage = append(msgUsage, m.Usage)
+		}
+	}
+	assert.Equal(t, []ai.Usage{
+		{
+			Input:  100,
+			Output: 5,
+		},
+		{
+			Input:     20,
+			Output:    2,
+			CacheRead: 100,
+		},
+	}, msgUsage)
 	assert.Equal(t, ai.Usage{
 		Input:     120,
 		Output:    7,

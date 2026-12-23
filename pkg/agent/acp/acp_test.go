@@ -174,10 +174,126 @@ func TestRunText(t *testing.T) {
 		Output:    179,
 		CacheRead: 10984,
 	}
+	assert.Equal(t, wantUsage, msgs[0].Usage)
 	end := lastEnd(t, events)
 	assert.Equal(t, wantUsage, end.Usage)
 	assert.Equal(t, map[string]ai.Usage{"m1": wantUsage}, end.UsageByModel)
 	emittest.CheckState(t, r.Log(), r.State())
+}
+
+func TestRunMessageUsage(t *testing.T) {
+	tests := []struct {
+		name         string
+		trace        string
+		wantMessages []ai.Usage
+		wantRun      ai.Usage
+	}{
+		{
+			name:  "per-call deltas from _meta.antigravity.turnUsage",
+			trace: "tool_turn_usage.trace",
+			wantMessages: []ai.Usage{
+				{
+					Input:  12220,
+					Output: 118,
+				},
+				{
+					Input:     2399,
+					Output:    65,
+					CacheRead: 10012,
+				},
+			},
+			wantRun: ai.Usage{
+				Input:     14619,
+				Output:    183,
+				CacheRead: 10012,
+			},
+		},
+		{
+			name:  "usage_update while a call is open waits in the queue",
+			trace: "tool_turn_usage_queued.trace",
+			wantMessages: []ai.Usage{
+				{
+					Input:  1000,
+					Output: 50,
+				},
+				{
+					Input:     200,
+					Output:    30,
+					CacheRead: 900,
+				},
+			},
+			wantRun: ai.Usage{
+				Input:     1200,
+				Output:    80,
+				CacheRead: 900,
+			},
+		},
+		{
+			name:  "turnUsage counter reset below baseline",
+			trace: "tool_turn_usage_reset.trace",
+			wantMessages: []ai.Usage{
+				{
+					Input:  5000,
+					Output: 200,
+				},
+				{
+					Input:     400,
+					Output:    60,
+					CacheRead: 4940,
+				},
+			},
+			wantRun: ai.Usage{
+				Input:     5400,
+				Output:    260,
+				CacheRead: 4940,
+			},
+		},
+		{
+			name:  "fallback to used on multi-call prompt without turnUsage",
+			trace: "tool_used.trace",
+			wantMessages: []ai.Usage{
+				{Input: 13527},
+				{Input: 13562},
+			},
+			wantRun: ai.Usage{
+				Input:     15599,
+				Output:    187,
+				CacheRead: 11303,
+			},
+		},
+		{
+			name:  "multi-call prompt without usage_update keeps zero message usage",
+			trace: "tool.trace",
+			wantMessages: []ai.Usage{
+				{},
+				{},
+			},
+			wantRun: ai.Usage{
+				Input:     120,
+				Output:    7,
+				CacheRead: 100,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useTraces(t, tt.trace)
+			r := startAgent(t, agent.Config{})
+
+			events, err := run(t, r, "Hi.")
+
+			require.NoError(t, err)
+			var got []ai.Usage
+			for _, m := range messages(r) {
+				if m.Role == ai.RoleAssistant {
+					got = append(got, m.Usage)
+				}
+			}
+			assert.Equal(t, tt.wantMessages, got)
+			assert.Equal(t, tt.wantRun, lastEnd(t, events).Usage)
+			emittest.CheckState(t, r.Log(), r.State())
+		})
+	}
 }
 
 func TestRunTurnCheck(t *testing.T) {

@@ -367,7 +367,7 @@ type promptResult struct {
 	Usage      *promptUsage `json:"usage"`
 }
 
-// promptUsage is the token usage of a turn.
+// promptUsage is the token usage of a prompt or of a usage_update.
 type promptUsage struct {
 	InputTokens       int `json:"inputTokens"`
 	OutputTokens      int `json:"outputTokens"`
@@ -395,9 +395,19 @@ type update struct {
 	SessionUpdate string          `json:"sessionUpdate"`
 	Content       json.RawMessage `json:"content"`
 	toolCallFields
-	Used              int       `json:"used"`
-	Size              int       `json:"size"`
-	AvailableCommands []command `json:"availableCommands"`
+	Used              int         `json:"used"`
+	Size              int         `json:"size"`
+	AvailableCommands []command   `json:"availableCommands"`
+	Meta              *updateMeta `json:"_meta"`
+}
+
+// updateMeta is the _meta of a session/update. The Antigravity CLI
+// sends the cumulative token usage of the active session/prompt in
+// turnUsage on each usage_update.
+type updateMeta struct {
+	Antigravity struct {
+		TurnUsage *promptUsage `json:"turnUsage"`
+	} `json:"antigravity"`
 }
 
 // command is a slash command of the agent, such as a skill or a
